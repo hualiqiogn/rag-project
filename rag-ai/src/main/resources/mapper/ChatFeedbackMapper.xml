@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<!--
+============================================================================
+消息反馈 Mapper（chat_feedback，MySQL 主库）
+============================================================================
+一人一条靠 uk_msg_user 兜底，但业务层仍走"先查后插/改"：
+直接 insert 撞唯一键抛的是 DuplicateKeyException，全局异常处理器
+把它转成"系统繁忙"毫无信息量；先查才能给出"已反馈过，已更新"的准确语义。
+============================================================================
+-->
+<mapper namespace="com.qidianit.rag.ai.mapper.ChatFeedbackMapper">
+
+    <resultMap id="FeedbackMap" type="com.qidianit.rag.ai.entity.ChatFeedback">
+        <id column="id" property="id"/>
+        <result column="message_id" property="messageId"/>
+        <result column="session_id" property="sessionId"/>
+        <result column="user_id" property="userId"/>
+        <result column="rating" property="rating"/>
+        <result column="reason" property="reason"/>
+        <result column="create_time" property="createTime"/>
+    </resultMap>
+
+    <select id="getByMessageAndUser" resultMap="FeedbackMap">
+        select id, message_id, session_id, user_id, rating, reason, create_time
+        from chat_feedback
+        where message_id = #{messageId}
+          and user_id = #{userId}
+    </select>
+
+    <!-- 动态 SQL 防 in 空列表：MySQL 对 in () 直接语法报错，调用方可能传空集合 -->
+    <select id="listByUserAndMessageIds" resultMap="FeedbackMap">
+        select id, message_id, session_id, user_id, rating, reason, create_time
+        from chat_feedback
+        where user_id = #{userId}
+          and message_id in
+        <foreach collection="messageIds" item="mid" open="(" separator="," close=")">
+            #{mid}
+        </foreach>
+    </select>
+
+    <insert id="saveFeedback" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        insert into chat_feedback
+            (message_id, session_id, user_id, rating, reason)
+        values
+            (#{messageId}, #{sessionId}, #{userId}, #{rating}, #{reason,jdbcType=VARCHAR})
+    </insert>
+
+    <update id="updateFeedback">
+        update chat_feedback
+        set rating = #{rating},
+            reason = #{reason,jdbcType=VARCHAR}
+        where id = #{id}
+    </update>
+
+</mapper>

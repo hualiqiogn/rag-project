@@ -1,0 +1,63 @@
+package com.qidianit.rag.ai.controller;
+
+import com.qidianit.rag.ai.service.StatsService;
+import com.qidianit.rag.ai.vo.OverviewVO;
+import com.qidianit.rag.ai.vo.SceneShareVO;
+import com.qidianit.rag.ai.vo.TrendVO;
+import com.qidianit.rag.common.result.R;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+
+/**
+ * 统计大屏接口（只读聚合）
+ *
+ * <p>三个端点对应大屏的三个区块：总览卡 / 趋势图 / 场景饼图。
+ * 全是 GET，前端 Promise 并行拉，单个失败不影响其他区块。
+ *
+ * @author 戴着假发的程序员
+ */
+@RestController
+@RequestMapping("/ai/stats")
+public class StatsController {
+
+    private final StatsService statsService;
+
+    public StatsController(StatsService statsService) {
+        this.statsService = statsService;
+    }
+
+    /**
+     * 总览：今日/累计提问、token、调用、失败率、命中率、TOP 模型
+     *
+     * @return 总览 VO
+     */
+    @GetMapping("/overview")
+    public R<OverviewVO> overview() {
+        return R.ok(statsService.overview());
+    }
+
+    /**
+     * 近 N 天趋势
+     *
+     * @param days 天数（7/14/30），越界收敛到 1~90
+     * @return 趋势列表，缺失日期已补零，按日期升序
+     */
+    @GetMapping("/trend")
+    public R<List<TrendVO>> trend(@RequestParam(defaultValue = "14") int days) {
+        return R.ok(statsService.trend(days));
+    }
+
+    /**
+     * 场景调用占比（按 token）
+     *
+     * @return 场景列表
+     */
+    @GetMapping("/scene-share")
+    public R<List<SceneShareVO>> sceneShare() {
+        return R.ok(statsService.sceneShare());
+    }
+}

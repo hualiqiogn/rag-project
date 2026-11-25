@@ -2,8 +2,10 @@ package com.qidianit.rag.ai.service.impl;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.qidianit.rag.ai.entity.ChatFeedback;
 import com.qidianit.rag.ai.entity.ChatMessage;
 import com.qidianit.rag.ai.entity.ChatSession;
+import com.qidianit.rag.ai.mapper.ChatFeedbackMapper;
 import com.qidianit.rag.ai.mapper.ChatMessageMapper;
 import com.qidianit.rag.ai.mapper.ChatSessionMapper;
 import com.qidianit.rag.ai.service.RetrievalService;
@@ -50,16 +52,20 @@ public class SessionServiceImpl implements SessionService {
 
     private final ChatMessageMapper chatMessageMapper;
 
+    private final ChatFeedbackMapper chatFeedbackMapper;
+
     private final RetrievalService retrievalService;
 
     private final ObjectMapper objectMapper;
 
     public SessionServiceImpl(ChatSessionMapper chatSessionMapper,
                               ChatMessageMapper chatMessageMapper,
+                              ChatFeedbackMapper chatFeedbackMapper,
                               RetrievalService retrievalService,
                               ObjectMapper objectMapper) {
         this.chatSessionMapper = chatSessionMapper;
         this.chatMessageMapper = chatMessageMapper;
+        this.chatFeedbackMapper = chatFeedbackMapper;
         this.retrievalService = retrievalService;
         this.objectMapper = objectMapper;
     }
@@ -134,6 +140,20 @@ public class SessionServiceImpl implements SessionService {
         }
 
         List<MessageVO> result = new ArrayList<>(messages.size());
+        // 当前用户对这批消息的反馈，一次 in 查询批量取：历史回显"已反馈"状态，
+        // 逐条查的话 200 条消息就是 200 次 SQL
+        Map<Long, ChatFeedback> feedbackMap = new HashMap<>(messages.size());
+        List<Long> feedbackMessageIds = new ArrayList<>(messages.size());
+        for (ChatMessage message : messages) {
+            if ("assistant".equals(message.getMsgRole())) {
+                feedbackMessageIds.add(message.getId());
+            }
+        }
+        if (!feedbackMessageIds.isEmpty()) {
+            for (ChatFeedback feedback : chatFeedbackMapper.listByUserAndMessageIds(userId, feedbackMessageIds)) {
+                feedbackMap.put(feedback.getMessageId(), feedback);
+            }
+        }
         for (ChatMessage message : messages) {
             MessageVO vo = toMessageVO(message);
             List<Long> chunkIds = chunkIdsOfMessage.get(message.getId());
@@ -146,6 +166,11 @@ public class SessionServiceImpl implements SessionService {
                     }
                 }
                 vo.setReferences(references);
+            }
+            ChatFeedback feedback = feedbackMap.get(message.getId());
+            if (feedback != null) {
+                vo.setMyFeedback(feedback.getRating());
+                vo.setMyFeedbackReason(feedback.getReason());
             }
             result.add(vo);
         }
@@ -260,6 +285,10 @@ public class SessionServiceImpl implements SessionService {
         vo.setTotalTokens(message.getTotalTokens());
         vo.setCostTime(message.getCostTime());
         vo.setMsgStatus(message.getMsgStatus());
+        vo.setIntent(message.getIntent());
+        vo.setRewrittenQuery(message.getRewrittenQuery());
+        vo.setAuditStatus(message.getAuditStatus());
+        vo.setAuditReason(message.getAuditReason());
         vo.setCreateTime(message.getCreateTime());
         return vo;
     }

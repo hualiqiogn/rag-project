@@ -26,6 +26,7 @@ import org.springframework.ai.openai.api.OpenAiApi;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestClient;
 
 import java.util.Locale;
 import java.util.Map;
@@ -90,6 +91,11 @@ public class ModelFactory {
 
     private final Map<Long, Cached<EmbeddingModel>> embeddingCache = new ConcurrentHashMap<>();
 
+    private final Map<Long, Cached<RestClient>> rerankCache = new ConcurrentHashMap<>();
+
+    /** DashScope rerank 接口的默认地址（rerank 只有 DashScope 系有 HTTP 接口） */
+    private static final String DEFAULT_RERANK_BASE = "https://dashscope.aliyuncs.com";
+
     /** AES-GCM 的 Base64 密钥，从 Nacos 注入；库里 api_key 是密文，只有这里解密 */
     @Value("${rag.crypto.aes-key:}")
     private String cryptoKey;
@@ -117,6 +123,20 @@ public class ModelFactory {
     }
 
     /**
+     * 构建（或复用）rerank 接口的 REST 客户端
+     *
+     * <p>rerank 没有统一的 Java 抽象（Spring AI 不提供，各厂商接口也不兼容），
+     * 所以这里不造"RerankModel"对象，只给一个带好地址与鉴权头的 RestClient，
+     * 请求体怎么拼是 {@code RerankService} 的事。
+     *
+     * @param model 模型配置（provider 目前只支持 dashscope 系）
+     * @return 已带 Authorization 头的 REST 客户端
+     */
+    public RestClient rerankRestClient(AiModel model) {
+        return cached(rerankCache, model, this::buildRerankClient, "重排");
+    }
+
+    /**
      * 清除单个模型的缓存
      *
      * <p>指纹机制能保证正确性，这里主要是尽早释放旧连接池——
@@ -130,6 +150,7 @@ public class ModelFactory {
         }
         chatCache.remove(modelId);
         embeddingCache.remove(modelId);
+        rerankCache.remove(modelId);
         log.info("模型缓存已清除 modelId={}", modelId);
     }
 
@@ -333,6 +354,29 @@ public class ModelFactory {
             builder.dimensions(model.getDimension());
         }
         return new OpenAiEmbeddingModel(openAiApi(model), MetadataMode.EMBED, builder.build());
+    }
+
+    // ------------------------------------------------------------------ 重排客户端
+
+    /**
+     * 构建 rerank 的 REST 客户端
+     *
+     * <p>接口固定为 {@code POST /api/v1/services/rerank/text-rerank/text-rerank}，
+     * 模型名（gte-rerank-v2 / qwen3-rerank）由库里 modelCode 决定，
+     * 端点变了不需要改代码。
+     *
+     * @param model 模型配置
+     * @return REST 客户端
+     */
+    private RestClient buildRerankClient(AiModel model) {
+        String base = StringUtils.hasText(model.getBaseUrl())
+                ? trimTrailingSlash(model.getBaseUrl())
+                : DEFAULT_RERANK_BASE;
+        return RestClient.builder()
+                .baseUrl(base)
+                .defaultHeader("Authorization", "Bearer " + requireKey(model))
+                .defaultHeader("Content-Type", "application/json")
+                .build();
     }
 
     // ------------------------------------------------------------------ 协议判定与地址

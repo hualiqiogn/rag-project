@@ -98,14 +98,47 @@
                   <span>{{ msg.content || '回答生成失败' }}</span>
                 </div>
                 <template v-else>
+                  <!-- 意图标签：只有非 kb_qa 才显示，正常问答不打扰 -->
+                  <div v-if="msg.intent && msg.intent !== 'kb_qa'" class="intent-row">
+                    <el-tag size="small" :type="intentTagType(msg.intent)" effect="plain">
+                      {{ intentLabel(msg.intent) }}
+                    </el-tag>
+                  </div>
+
+                  <!-- 澄清候选：点了直接发（候选是完整的问题，不需要用户再补字） -->
+                  <div v-if="msg.clarifyOptions && msg.clarifyOptions.length" class="clarify-options">
+                    <el-button v-for="opt in msg.clarifyOptions" :key="opt"
+                               size="small" plain class="clarify-btn"
+                               :disabled="sending" @click="handleClarify(opt)">
+                      {{ opt }}
+                    </el-button>
+                  </div>
+
+                  <!-- 改写提示：只在改写生效时出现（后端保证了未改写时该字段为 null） -->
+                  <div v-if="msg.rewrittenQuery" class="rewritten-row">
+                    <el-icon><EditPen /></el-icon>
+                    <span>我理解的问题是：{{ msg.rewrittenQuery }}</span>
+                  </div>
+
                   <!-- 回答是 Markdown：marked 解析后必须 DOMPurify 消毒再 v-html -->
                   <div class="markdown" v-html="renderMarkdown(msg.content)"></div>
 
-                  <!-- 引用卡片：references 为空就整块不渲染 -->
+                  <!-- 审核提示：通过(1)静默不显示——质检信息不制造"一切正常"的噪音 -->
+                  <div v-if="msg.auditStatus === 2" class="audit-partial">
+                    ⚠ 部分内容超出资料范围
+                  </div>
+                  <div v-else-if="msg.auditStatus === 3" class="audit-failed">
+                    <el-icon><WarningFilled /></el-icon>
+                    <span>审核未通过：{{ msg.auditReason || '回答可能包含资料以外的内容' }}</span>
+                  </div>
+
+                  <!-- 引用卡片：references 为空就整块不渲染；并排 + 相似度 -->
                   <div v-if="msg.references && msg.references.length" class="refs">
                     <span v-for="(ref, i) in msg.references" :key="ref.chunkId ?? i"
                           class="ref-chip" @click="openReference(ref)">
                       [{{ i + 1 }}] 文档 {{ ref.docId }} · 第 {{ ref.chunkIndex }} 块
+                      <b v-if="ref.score !== null && ref.score !== undefined"
+                         class="ref-score">{{ Number(ref.score).toFixed(3) }}</b>
                     </span>
                   </div>
 
@@ -120,6 +153,22 @@
                     </template>
                     <span v-else>本次未调用模型</span>
                   </div>
+
+                  <!-- 反馈：让用户成为最后一道审核。澄清/失败/没有真实消息 ID 的不出 -->
+                  <div v-if="canFeedback(msg)" class="feedback-row">
+                    <el-tag v-if="msg.myFeedback === 1" size="small" type="success" effect="plain">
+                      已赞
+                    </el-tag>
+                    <el-tag v-else-if="msg.myFeedback === 2" size="small" type="warning" effect="plain">
+                      已踩
+                    </el-tag>
+                    <template v-else>
+                      <el-button link size="small" class="fb-btn" @click="handleLike(msg)">有用</el-button>
+                      <el-button link size="small" class="fb-btn" @click="openDislike(msg, $event)">
+                        没用
+                      </el-button>
+                    </template>
+                  </div>
                 </template>
               </template>
             </div>
@@ -129,11 +178,15 @@
         <footer class="composer">
           <el-input ref="inputRef" v-model="question" type="textarea" :rows="3" resize="none"
                     :disabled="sending" maxlength="1000" show-word-limit
-                    placeholder="输入问题，Enter 发送，Shift + Enter 换行"
+                    placeholder="输入问题，Enter 发送，Alt + Enter 换行"
                     @keydown.enter="handleEnter" />
           <div class="composer-actions">
             <span class="composer-tip">回答基于所选知识库，编号可点开看原文</span>
-            <el-button type="primary" :icon="Promotion" :loading="sending"
+            <!-- 生成中变"停止"：点击只 abort 本地连接，后端断连后自己落半截答案 -->
+            <el-button v-if="sending" type="warning" :icon="Close" @click="stopGenerate">
+              停止
+            </el-button>
+            <el-button v-else type="primary" :icon="Promotion"
                        :disabled="!canSend" @click="handleSend">发送</el-button>
           </div>
         </footer>
@@ -154,6 +207,25 @@
         <div class="ref-detail-body">{{ currentRef.content }}</div>
       </div>
     </el-drawer>
+
+    <!-- 点踩原因 popover：虚拟锚点挂在被点的"没用"按钮上，全页只有一个实例 -->
+    <el-popover :visible="fbVisible" :virtual-ref="fbAnchor" virtual-triggering
+                placement="top-start" :width="280" popper-class="fb-popover">
+      <div class="fb-pop">
+        <div class="fb-pop-title">哪里没用？（单选）</div>
+        <el-radio-group v-model="fbReason" class="fb-reasons">
+          <el-radio v-for="r in FB_REASONS" :key="r" :value="r" size="small">{{ r }}</el-radio>
+        </el-radio-group>
+        <el-input v-model="fbExtra" type="textarea" :rows="2" maxlength="150"
+                  placeholder="补充说明（可选）" />
+        <div class="fb-pop-actions">
+          <el-button size="small" @click="closeDislike">取消</el-button>
+          <el-button size="small" type="primary" :disabled="!fbReason" @click="handleDislike">
+            提交
+          </el-button>
+        </div>
+      </div>
+    </el-popover>
 
     <!-- 公告详情 -->
     <el-dialog v-model="detailVisible" :title="current?.noticeTitle" width="600px">
@@ -177,6 +249,7 @@ import {
   ChatDotRound,
   Close,
   Delete,
+  EditPen,
   Loading,
   Plus,
   Promotion,
@@ -189,11 +262,12 @@ import { getPublishedNotices } from '../api/notice'
 import { getKbOptions } from '../api/kb'
 import { getSceneModelList } from '../api/model'
 import {
-  chat as chatApi,
+  chatStream,
   createSession,
   deleteSession,
   getSessionMessages,
-  getSessions
+  getSessions,
+  submitFeedback
 } from '../api/chat'
 
 /* ---------------- 公告（原有功能，保持不动） ---------------- */
@@ -333,7 +407,11 @@ async function handleDelete(item) {
   ElMessage.success('已删除会话')
 }
 
-/* ---------------- 发送 ---------------- */
+/* ---------------- 发送（流式） ---------------- */
+
+/** 当前流式请求的取消控制器：发送按钮变"停止"时 abort 它 */
+const abortRef = ref(null)
+
 async function handleSend() {
   const text = question.value.trim()
   if (!text || sending.value) {
@@ -348,7 +426,7 @@ async function handleSend() {
   question.value = ''
   stickToBottom = true
 
-  // 本地先上屏：等 HTTP 回来再显示问题，用户会怀疑没点中
+  // 本地先上屏：等流回来再显示问题，用户会怀疑没点中
   messages.value.push({
     id: `u-${Date.now()}`,
     role: 'user',
@@ -364,38 +442,95 @@ async function handleSend() {
     msgStatus: 0
   }
   messages.value.push(pending)
+  // 记住占位气泡的下标：delta 必须按 messages.value[idx] 改，
+  // 改 push 时的原对象引用，响应式系统不认，界面不会更新
+  const idx = messages.value.length - 1
   scrollToBottom()
 
+  const controller = new AbortController()
+  abortRef.value = controller
+
   try {
-    const res = await chatApi({ sessionId, question: text, kbId: kbId.value, modelId: modelId.value })
-    const data = res.data || {}
-    // 用真答案原地替换占位气泡，而不是重拉整个历史：
-    // 重拉会覆盖掉刚渲染的内容，滚动位置也会跳
-    Object.assign(pending, {
-      pending: false,
-      content: data.answer || '',
-      references: data.references || [],
-      msgStatus: 0,
-      costTime: data.costMillis || null,
-      promptTokens: data.usage?.promptTokens || 0,
-      completionTokens: data.usage?.completionTokens || 0,
-      totalTokens: data.usage?.totalTokens || 0,
-      modelCode: data.modelCode || ''
-    })
-    refreshSessionList()
+    await chatStream(
+      { sessionId, question: text, kbId: kbId.value, modelId: modelId.value },
+      {
+        onDelta: (p) => {
+          if (messages.value[idx]) {
+            messages.value[idx].content += p.t || ''
+            scrollToBottom()
+          }
+        },
+        onDone: (p) => {
+          const el = messages.value[idx]
+          if (!el) {
+            return
+          }
+          // done.answer 是最终答案（审核重写过就是新答案），整体覆盖防丢块
+          Object.assign(el, {
+            pending: false,
+            id: p.messageId ?? el.id,
+            content: p.answer || el.content,
+            references: p.references || [],
+            msgStatus: 0,
+            costTime: p.costMillis || null,
+            promptTokens: p.usage?.promptTokens || 0,
+            completionTokens: p.usage?.completionTokens || 0,
+            totalTokens: p.usage?.totalTokens || 0,
+            modelCode: p.modelCode || '',
+            intent: p.intent || '',
+            rewrittenQuery: p.rewrittenQuery ?? null,
+            clarify: p.intent === 'clarify' ? p.answer : '',
+            clarifyOptions: p.clarifyOptions || [],
+            auditStatus: p.auditStatus ?? 1,
+            auditReason: p.auditReason || null,
+            myFeedback: null
+          })
+          scrollToBottom()
+        },
+        onError: (p) => {
+          // 保留已收到内容，末尾加中断提示——半截答案也是答案
+          const el = messages.value[idx]
+          if (!el) {
+            return
+          }
+          el.pending = false
+          el.content += `\n\n⚠ 生成中断：${p?.message || '未知错误'}`
+          el.msgStatus = 1
+          scrollToBottom()
+        }
+      },
+      controller.signal
+    )
   } catch (e) {
-    // 失败不弹全局错误（拦截器已经提示过），改成气泡里的失败态；
-    // 问题内容放回输入框，用户不用重打一遍
-    Object.assign(pending, {
-      pending: false,
-      msgStatus: 1,
-      content: e?.response?.data?.msg || e?.message || '回答生成失败，请稍后重试'
-    })
-    question.value = text
+    const el = messages.value[idx]
+    if (e?.name === 'AbortError') {
+      // 用户点了停止：不改 msgStatus（不算失败），保留已生成内容
+      if (el) {
+        el.pending = false
+        el.content += '（已停止生成）'
+        scrollToBottom()
+      }
+    } else {
+      // 真失败：失败气泡 + 问题回填输入框，用户不用重打一遍
+      if (el) {
+        el.pending = false
+        el.msgStatus = 1
+        el.content = e?.message || '回答生成失败，请稍后重试'
+      }
+      question.value = text
+    }
   } finally {
     sending.value = false
+    abortRef.value = null
+    refreshSessionList()
     scrollToBottom()
+    focusInput()
   }
+}
+
+/** 停止生成：前端只 abort，不调任何接口——后端断连会自己落半截答案 */
+function stopGenerate() {
+  abortRef.value?.abort()
 }
 
 /** 只刷新会话列表（标题/时间变了），不重拉消息 */
@@ -413,6 +548,42 @@ function fillQuestion(text) {
   focusInput()
 }
 
+/* ---------------- 意图分流展示 ---------------- */
+
+/** 意图文案映射：kb_qa 不显示标签，所以这里不需要它 */
+const INTENT_LABELS = {
+  chitchat: '闲聊',
+  oos: '超出范围',
+  clarify: '需要澄清'
+}
+
+function intentLabel(intent) {
+  return INTENT_LABELS[intent] || intent
+}
+
+function intentTagType(intent) {
+  if (intent === 'clarify') {
+    return 'warning'
+  }
+  if (intent === 'oos') {
+    return 'info'
+  }
+  return 'success'
+}
+
+/**
+ * 点澄清候选：候选是完整的问题，填进输入框直接发，不用用户再补字
+ *
+ * @param {string} opt 候选问题
+ */
+function handleClarify(opt) {
+  if (sending.value || !opt) {
+    return
+  }
+  question.value = opt
+  handleSend()
+}
+
 /** 点示例问题时输入框可能还没挂载好，nextTick 之后再 focus */
 function focusInput() {
   nextTick(() => {
@@ -421,9 +592,91 @@ function focusInput() {
   })
 }
 
-/** Enter 发送、Shift+Enter 换行；中文输入法组词中的 Enter 不能当发送 */
+/* ---------------- 消息反馈（点赞 / 点踩） ---------------- */
+
+/** 点踩预设原因：四个单选 + 可补充文字，其他情况让用户自己写 */
+const FB_REASONS = ['答非所问', '引用错误', '内容不全', '其他']
+
+const fbVisible = ref(false)
+const fbAnchor = ref(null)
+const fbMsg = ref(null)
+const fbReason = ref('')
+const fbExtra = ref('')
+
+/**
+ * 能否反馈：助手消息、成功态、有真实数据库 ID（临时占位 id 是字符串，反馈不了）
+ *
+ * @param {object} msg 消息对象
+ * @returns {boolean}
+ */
+function canFeedback(msg) {
+  return msg.role === 'assistant'
+    && msg.msgStatus === 0
+    && !msg.pending
+    && typeof msg.id === 'number'
+    && msg.intent !== 'clarify'
+}
+
+/** 点赞：直接提交，无需原因；赞时后端会强制清空历史 reason */
+async function handleLike(msg) {
+  try {
+    await submitFeedback({ sessionId: currentSessionId.value, messageId: msg.id, rating: 1 })
+    // 本地直接置状态：按钮变"已赞"，不用重拉历史
+    msg.myFeedback = 1
+    msg.myFeedbackReason = null
+  } catch {
+    // 拦截器已提示
+  }
+}
+
+/**
+ * 打开点踩 popover：锚点挂在被点的按钮上，让气泡出现在正确位置
+ *
+ * @param {object} msg 消息对象
+ * @param {Event} event 点击事件，取 currentTarget 当虚拟锚点
+ */
+function openDislike(msg, event) {
+  fbMsg.value = msg
+  fbReason.value = ''
+  fbExtra.value = ''
+  fbAnchor.value = event.currentTarget
+  fbVisible.value = true
+}
+
+function closeDislike() {
+  fbVisible.value = false
+  fbMsg.value = null
+}
+
+/** 提交点踩：预设原因 + 补充文字合并成一个 reason（后端 500 字上限，前端已限 150） */
+async function handleDislike() {
+  const msg = fbMsg.value
+  if (!msg || !fbReason.value) {
+    return
+  }
+  const reason = [fbReason.value, fbExtra.value.trim()].filter(Boolean).join('：')
+  try {
+    await submitFeedback({
+      sessionId: currentSessionId.value,
+      messageId: msg.id,
+      rating: 2,
+      reason
+    })
+    msg.myFeedback = 2
+    msg.myFeedbackReason = reason
+    closeDislike()
+  } catch {
+    // 提交失败保留气泡内容，用户可以直接再点提交
+  }
+}
+
+/** Enter 发送、Alt+Enter（或 Shift+Enter）换行；中文输入法组词中的 Enter 不能当发送 */
 function handleEnter(event) {
-  if (event.shiftKey || event.isComposing) {
+  if (event.isComposing) {
+    return
+  }
+  if (event.altKey || event.shiftKey) {
+    // 放行默认行为：textarea 自己把换行插进去
     return
   }
   event.preventDefault()
@@ -769,6 +1022,84 @@ onMounted(async () => {
 }
 
 .refs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+
+/* 引用芯片里的相似度：弱化显示，只是给个量级参考 */
+.ref-score {
+  margin-left: 4px;
+  font-weight: normal;
+  font-size: 11px;
+  color: #67c23a;
+}
+
+/* ---------- 审核提示 ---------- */
+.audit-partial {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #b8860b;
+}
+
+.audit-failed {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  color: #b45309;
+  background: #fdf6ec;
+  border: 1px solid #f5dab1;
+  border-radius: 4px;
+}
+
+.audit-failed .el-icon { margin-top: 2px; flex-shrink: 0; }
+
+/* ---------- 反馈行 ---------- */
+.feedback-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.fb-btn { padding: 2px 4px; font-size: 12px; color: #909399; }
+
+.fb-btn:hover { color: #409eff; }
+
+/* ---------- 点踩 popover ---------- */
+.fb-pop { display: flex; flex-direction: column; gap: 8px; }
+
+.fb-pop-title { font-size: 13px; color: #303133; font-weight: 600; }
+
+.fb-reasons { display: flex; flex-wrap: wrap; row-gap: 4px; }
+
+.fb-pop-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* ---------- 意图分流 ---------- */
+.intent-row { margin-bottom: 6px; }
+
+.clarify-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.clarify-btn { margin: 0; }
+
+.rewritten-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: #909399;
+  background: #f5f7fa;
+  border-left: 2px solid #c0c4cc;
+  padding: 4px 8px;
+  border-radius: 0 4px 4px 0;
+}
+
+.rewritten-row .el-icon { margin-top: 2px; flex-shrink: 0; }
 
 .ref-chip {
   font-size: 12px;

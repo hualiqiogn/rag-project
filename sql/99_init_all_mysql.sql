@@ -367,10 +367,15 @@ CREATE TABLE `chat_message` (
     `retrieved_chunks` JSON                 DEFAULT NULL   COMMENT '命中的知识块ID数组，如 [101,205,309]——引用溯源全靠它',
     `cost_time`        BIGINT               DEFAULT NULL   COMMENT '本次生成耗时（毫秒）',
     `msg_status`       TINYINT     NOT NULL DEFAULT 0      COMMENT '状态：0成功 1失败 2生成中断',
+    `intent`           VARCHAR(20)          DEFAULT NULL   COMMENT '意图：kb_qa/chitchat/oos/clarify',
+    `rewritten_query`  VARCHAR(500)         DEFAULT NULL   COMMENT '改写后用于检索的问题（未改写为 NULL）',
+    `audit_status`     TINYINT     NOT NULL DEFAULT 0      COMMENT '审核：0未审 1通过 2部分(有超出) 3未通过(已放行带标记)',
+    `audit_reason`     VARCHAR(500)         DEFAULT NULL   COMMENT '审核意见：未通过的原因 / partially 的说明',
     `create_time`      DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     PRIMARY KEY (`id`),
     KEY `idx_session_time` (`session_id`, `create_time`),
-    KEY `idx_user_id` (`user_id`)
+    KEY `idx_user_id` (`user_id`),
+    KEY `idx_intent_time` (`intent`, `create_time`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '消息表';
 
 -- 【课堂强调】retrieved_chunks 用 JSON 存命中块 ID，是整个引用溯源功能的地基：

@@ -29,4 +29,38 @@ public class ChatAnswerVO {
 
     /** 端到端耗时（毫秒），含向量化 + 检索 + 生成 */
     private Long costMillis;
+
+    /**
+     * 本次提问的意图：kb_qa / chitchat / oos / clarify。
+     * 前端用它决定气泡样式：闲聊不显示引用区，澄清显示候选按钮。
+     */
+    private String intent;
+
+    /**
+     * 实际用于检索的问题。和用户原话不同，说明发生过指代改写，
+     * 前端可以折叠显示"我理解的问题是：……"。
+     * 未改写时为 null（不是空串，前端用 != null 判断）。
+     */
+    private String rewrittenQuery;
+
+    /** 澄清反问文案，只有 intent=clarify 时有值 */
+    private String clarify;
+
+    /** 澄清候选问题（完整的问题，不是词语），只有 intent=clarify 时非空 */
+    private List<String> clarifyOptions;
+
+    /**
+     * 审核状态：1 通过（前端静默不显示）/ 2 部分超出（底部小字提示）/
+     * 3 未通过（显眼警告条 + auditReason）。未走审核的路径为 null
+     */
+    private Integer auditStatus;
+
+    /** 审核意见：未通过的原因 / partially 的说明，前端 3 级警告条原文展示 */
+    private String auditReason;
+
+    /**
+     * 本次回答消息的数据库 ID。前端拿它直接提交反馈（点赞/点踩），
+     * 不用为了拿 ID 重拉一遍历史——重拉会覆盖刚渲染的内容、滚动位置也会跳
+     */
+    private Long messageId;
 }

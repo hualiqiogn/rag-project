@@ -54,5 +54,17 @@ public class ChatMessage {
     /** 状态：0成功 1失败 2生成中断 */
     private Integer msgStatus;
 
+    /** 意图：kb_qa / chitchat / oos / clarify；统计"闲聊占比""澄清率"按本列聚合 */
+    private String intent;
+
+    /** 改写后用于检索的问题；未发生改写为 null（前端用 != null 判断是否展示"我理解的问题是……"） */
+    private String rewrittenQuery;
+
+    /** 审核：0未审 1通过 2部分(有超出) 3未通过(已放行带标记)；不走审核的路径直接写 1 */
+    private Integer auditStatus;
+
+    /** 审核意见：未通过的原因 / partially 的说明；通过时为 null */
+    private String auditReason;
+
     private LocalDateTime createTime;
 }

@@ -42,4 +42,32 @@ public interface ChatMessageMapper {
                                  @Param("userId") Long userId,
                                  @Param("limit") int limit);
 
+    /**
+     * 回写意图与改写结果
+     *
+     * <p>意图和改写结果是"分类完之后才知道"的，而用户消息必须先落库（不能丢提问），
+     * 所以这里补一条 UPDATE 而不是把两列塞进 insert：分类可能调模型、可能超时，
+     * 先落库才能保证"用户在页面上发的每一句都在库里"。
+     *
+     * @param message 只需要 id、intent、rewrittenQuery 三个字段
+     * @return 影响行数
+     */
+    int updateIntent(ChatMessage message);
+
+    /**
+     * 按主键取消息并校验归属（messageId + sessionId + userId 三重条件都在 where 里）
+     *
+     * <p>反馈这类"拿消息 ID 当入参"的功能必须用它：三个条件对不上就当不存在，
+     * 别人拿脚本批量给任何 messageId 点踩的请求在这里全部落空——
+     * 统计大屏的数据就是靠这一条 where 保住不被投毒的。
+     *
+     * @param messageId 消息主键
+     * @param sessionId 会话业务 ID
+     * @param userId    当前登录用户
+     * @return 消息实体；归属对不上或不存在返回 null
+     */
+    ChatMessage getByIdAndSessionAndUser(@Param("messageId") Long messageId,
+                                         @Param("sessionId") String sessionId,
+                                         @Param("userId") Long userId);
+
 }

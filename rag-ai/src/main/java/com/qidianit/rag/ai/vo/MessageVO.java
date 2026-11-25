@@ -43,6 +43,24 @@ public class MessageVO {
     /** 状态：0成功 1失败 2生成中断 */
     private Integer msgStatus;
 
+    /** 意图：kb_qa / chitchat / oos / clarify；前端用它决定气泡样式 */
+    private String intent;
+
+    /** 改写后用于检索的问题；未改写为 null，前端折叠显示"我理解的问题是……" */
+    private String rewrittenQuery;
+
+    /** 审核：0未审 1通过 2部分(有超出) 3未通过(已放行带标记)；不走审核的历史消息为 null */
+    private Integer auditStatus;
+
+    /** 审核意见：未通过的原因 / partially 的说明；通过时为 null */
+    private String auditReason;
+
+    /** 当前用户对这条消息的反馈：1 赞 2 踩；没反馈过为 null（历史回显"已反馈"状态用） */
+    private Integer myFeedback;
+
+    /** 当前用户反馈时填的原因（仅点踩时有值） */
+    private String myFeedbackReason;
+
     /** 创建时间 */
     private LocalDateTime createTime;
 

@@ -25,6 +25,12 @@ public class ReferenceVO {
     /** 块正文，抽屉里直接展示 */
     private String content;
 
-    /** 相似度 0~1；历史消息为 null */
+    /** 相似度 0~1；历史消息为 null。只做展示：RRF 分/精排分的量级不同，不能混进这个字段 */
     private Double score;
+
+    /**
+     * 排序分：单路=相似度；多路=RRF 融合分；精排后=重排相关性分。
+     * 前端当前不展示它，留作"按相关度排序"这类功能的依据
+     */
+    private Double rankScore;
 }

@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<!--
+============================================================================
+统计聚合 Mapper（只读；数据源 ai_call_log + chat_message，MySQL 主库）
+============================================================================
+全部是聚合查询：start 为 null 表示"全部"，动态 SQL 里用 if 包住时间条件——
+同一个方法同时服务"今日"和"累计"两个口径，不用写两遍几乎一样的 SQL。
+============================================================================
+-->
+<mapper namespace="com.qidianit.rag.ai.mapper.StatsMapper">
+
+    <!-- 提问数：只数用户消息。assistant 消息是产出不是提问，混进来口径就错了 -->
+    <select id="countQuestions" resultType="long">
+        select count(*)
+        from chat_message
+        where msg_role = 'user'
+        <if test="start != null">
+            and create_time &gt;= #{start}
+        </if>
+    </select>
+
+    <select id="sumTokens" resultType="long">
+        select ifnull(sum(total_tokens), 0)
+        from ai_call_log
+        <if test="start != null">
+            where create_time &gt;= #{start}
+        </if>
+    </select>
+
+    <select id="countCalls" resultType="long">
+        select count(*)
+        from ai_call_log
+        <if test="start != null">
+            where create_time &gt;= #{start}
+        </if>
+    </select>
+
+    <select id="countFailCalls" resultType="long">
+        select count(*)
+        from ai_call_log
+        where status = 1
+        <if test="start != null">
+            and create_time &gt;= #{start}
+        </if>
+    </select>
+
+    <select id="avgCostMillis" resultType="java.lang.Long">
+        select avg(cost_time)
+        from ai_call_log
+    </select>
+
+    <!-- 成功的知识问答回答：口径 = assistant + intent=kb_qa + msg_status=0。
+         失败/中断的回答不算"检索没命中"，混进来命中率会虚低 -->
+    <select id="countKbQaAnswers" resultType="long">
+        select count(*)
+        from chat_message
+        where msg_role = 'assistant'
+          and intent = 'kb_qa'
+          and msg_status = 0
+    </select>
+
+    <!-- 无引用回答：召回了 0 块（retrieved_chunks 是 '[]' 或 NULL） -->
+    <select id="countNoAnswerAnswers" resultType="long">
+        select count(*)
+        from chat_message
+        where msg_role = 'assistant'
+          and intent = 'kb_qa'
+          and msg_status = 0
+          and (retrieved_chunks = '[]' or retrieved_chunks is null)
+    </select>
+
+    <select id="listTopModels" resultType="com.qidianit.rag.ai.vo.TopModelVO">
+        select model_code as modelCode,
+               count(*)    as calls,
+               ifnull(sum(total_tokens), 0) as tokens
+        from ai_call_log
+        where model_code is not null
+        group by model_code
+        order by calls desc
+        limit #{limit}
+    </select>
+
+    <select id="listQuestionTrend" resultType="com.qidianit.rag.ai.vo.TrendVO">
+        select date_format(create_time, '%Y-%m-%d') as date,
+               count(*)                             as questions
+        from chat_message
+        where msg_role = 'user'
+          and create_time &gt;= #{start}
+        group by date_format(create_time, '%Y-%m-%d')
+        order by date
+    </select>
+
+    <select id="listCallTrend" resultType="com.qidianit.rag.ai.vo.TrendVO">
+        select date_format(create_time, '%Y-%m-%d') as date,
+               count(*)                             as calls,
+               ifnull(sum(total_tokens), 0)         as tokens,
+               sum(case when status = 1 then 1 else 0 end) as failCalls
+        from ai_call_log
+        where create_time &gt;= #{start}
+        group by date_format(create_time, '%Y-%m-%d')
+        order by date
+    </select>
+
+    <select id="listSceneShare" resultType="com.qidianit.rag.ai.vo.SceneShareVO">
+        select scene,
+               ifnull(sum(total_tokens), 0) as tokens,
+               count(*)                     as calls,
+               sum(case when status = 1 then 1 else 0 end) as failCalls
+        from ai_call_log
+        group by scene
+        order by tokens desc
+    </select>
+
+</mapper>

@@ -1,6 +1,8 @@
 package com.qidianit.rag.ai.support;
 
 import com.qidianit.rag.ai.entity.ChatMessage;
+import com.qidianit.rag.ai.enums.IntentType;
+import com.qidianit.rag.ai.vo.ReferenceVO;
 import com.qidianit.rag.ai.vo.RetrievalChunkVO;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
@@ -43,6 +45,33 @@ public class PromptBuilder {
     /** 没有检索到资料时的占位文案：让模型知道"这次真的没有"，而不是"忘了给我资料" */
     private static final String EMPTY_CONTEXT = "（本次没有从知识库中检索到相关资料）";
 
+    /** 闲聊场景的 system：不引用资料、回答简短口语化 */
+    private static final String CHAT_SYSTEM = """
+            你是 RAG 智能知识库助手。现在是普通对话，不需要引用任何资料。
+            要求：回答简洁口语化，不超过三句话；不确定的事不要编。
+            用户问"你能做什么"时，告诉他：可以就知识库里的文档提问，也可以闲聊；上传文档后能问得更准。
+            """;
+
+    /** 超出范围场景的 system：一句话说明边界，再给一条可行建议 */
+    private static final String OOS_SYSTEM = """
+            你是 RAG 智能知识库助手。用户这个问题超出了知识库的范围（不是已上传文档里的内容）。
+            要求：用一句话说明你只负责知识库里的内容，再给一条可行建议（换个问法、上传相关文档）。
+            不要编造事实，不要长篇大论。
+            """;
+
+    /**
+     * 不走检索时的 system prompt（闲聊 / 超范围共用）
+     *
+     * <p>{@code chatSystem(null)} 会返回 CHAT_SYSTEM——null != OUT_OF_SCOPE 成立。
+     * 这是故意的兜底：意图字段万一缺失，按"闲聊"降级比按"超范围"降级更温和。
+     *
+     * @param intent 意图类型，只区分 OUT_OF_SCOPE 与其他
+     * @return 对应场景的 system 提示词
+     */
+    public String chatSystem(IntentType intent) {
+        return intent == IntentType.OUT_OF_SCOPE ? OOS_SYSTEM : CHAT_SYSTEM;
+    }
+
     /**
      * 组装一次问答的 Prompt
      *
@@ -59,6 +88,45 @@ public class PromptBuilder {
         }
         messages.add(new UserMessage(buildUserContent(question, chunks)));
         return new Prompt(messages);
+    }
+
+    /**
+     * 知识问答的 system 提示词
+     *
+     * <p>审核重写（{@link AnswerAuditor}）要复用同一份约束：
+     * 重写出的答案必须和初答受同样的规则管，否则重写反而绕过了规矩。
+     *
+     * @return system 提示词原文
+     */
+    public String system() {
+        return SYSTEM_PROMPT;
+    }
+
+    /**
+     * 把引用列表拼成"【参考资料】"段
+     *
+     * <p>审核裁判和重写 Prompt 都直接吃 ReferenceVO（它们手里没有 RetrievalChunkVO），
+     * 编号规则与 {@link #build} 完全一致：第 i 项就是正文里的 [i+1]。
+     *
+     * @param refs 引用列表，允许为空
+     * @return 带编号的资料段；空列表给占位文案
+     */
+    public String buildContext(List<ReferenceVO> refs) {
+        StringBuilder builder = new StringBuilder(1024);
+        builder.append("【参考资料】\n");
+        if (refs == null || refs.isEmpty()) {
+            builder.append(EMPTY_CONTEXT).append('\n');
+            return builder.toString();
+        }
+        for (int i = 0; i < refs.size(); i++) {
+            ReferenceVO reference = refs.get(i);
+            builder.append('[').append(i + 1).append("] 文档 ")
+                    .append(reference.getDocId()).append(" · 第 ")
+                    .append(reference.getChunkIndex()).append(" 块\n")
+                    .append(reference.getContent() == null ? "" : reference.getContent().trim())
+                    .append("\n\n");
+        }
+        return builder.toString();
     }
 
     /**

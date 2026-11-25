@@ -25,6 +25,10 @@ retrieved_chunks 是 JSON 列，实体里用 String 存 "[101,205,309]" 这样�
         <result column="retrieved_chunks" property="retrievedChunks"/>
         <result column="cost_time" property="costTime"/>
         <result column="msg_status" property="msgStatus"/>
+        <result column="intent" property="intent"/>
+        <result column="rewritten_query" property="rewrittenQuery"/>
+        <result column="audit_status" property="auditStatus"/>
+        <result column="audit_reason" property="auditReason"/>
         <result column="create_time" property="createTime"/>
     </resultMap>
 
@@ -32,11 +36,13 @@ retrieved_chunks 是 JSON 列，实体里用 String 存 "[101,205,309]" 这样�
         insert into chat_message
             (session_id, user_id, msg_role, content, model_code,
              prompt_tokens, completion_tokens, total_tokens,
-             retrieved_chunks, cost_time, msg_status)
+             retrieved_chunks, cost_time, msg_status,
+             audit_status, audit_reason)
         values
             (#{sessionId}, #{userId}, #{msgRole}, #{content}, #{modelCode},
              #{promptTokens}, #{completionTokens}, #{totalTokens},
-             #{retrievedChunks,jdbcType=VARCHAR}, #{costTime}, #{msgStatus})
+             #{retrievedChunks,jdbcType=VARCHAR}, #{costTime}, #{msgStatus},
+             #{auditStatus}, #{auditReason,jdbcType=VARCHAR})
     </insert>
 
     <!--
@@ -47,11 +53,15 @@ retrieved_chunks 是 JSON 列，实体里用 String 存 "[101,205,309]" 这样�
     <select id="listRecent" resultMap="MessageMap">
         select t.id, t.session_id, t.user_id, t.msg_role, t.content, t.model_code,
                t.prompt_tokens, t.completion_tokens, t.total_tokens,
-               t.retrieved_chunks, t.cost_time, t.msg_status, t.create_time
+               t.retrieved_chunks, t.cost_time, t.msg_status, t.create_time,
+               t.intent, t.rewritten_query,
+               t.audit_status, t.audit_reason
         from (
             select id, session_id, user_id, msg_role, content, model_code,
                    prompt_tokens, completion_tokens, total_tokens,
-                   retrieved_chunks, cost_time, msg_status, create_time
+                   retrieved_chunks, cost_time, msg_status, create_time,
+                   intent, rewritten_query,
+                   audit_status, audit_reason
             from chat_message
             where session_id = #{sessionId}
               and user_id = #{userId}
@@ -59,6 +69,35 @@ retrieved_chunks 是 JSON 列，实体里用 String 存 "[101,205,309]" 这样�
             limit #{limit}
         ) t
         order by t.id
+    </select>
+
+    <!--
+      意图和改写结果是"分类完之后才知道"的，用户消息先落库（不能丢提问），
+      所以这里补一条 UPDATE。放在 insert 之后而不是之前，是因为分类可能调模型、
+      可能超时，先落库才能保证"用户在页面上发的每一句都在库里"。
+    -->
+    <update id="updateIntent">
+        update chat_message
+        set intent          = #{intent},
+            rewritten_query = #{rewrittenQuery,jdbcType=VARCHAR}
+        where id = #{id}
+    </update>
+
+    <!--
+      归属三重校验的查询：条件全部放进 where，查不到 = 要么不存在要么不是你的。
+      不要先按 id 查出来再在 Java 里比对——多一次往返，还留了"查到实体再判断"的
+      半截窗口，把校验做进 SQL 才是一步到位。
+    -->
+    <select id="getByIdAndSessionAndUser" resultMap="MessageMap">
+        select id, session_id, user_id, msg_role, content, model_code,
+               prompt_tokens, completion_tokens, total_tokens,
+               retrieved_chunks, cost_time, msg_status, create_time,
+               intent, rewritten_query,
+               audit_status, audit_reason
+        from chat_message
+        where id = #{messageId}
+          and session_id = #{sessionId}
+          and user_id = #{userId}
     </select>
 
 </mapper>

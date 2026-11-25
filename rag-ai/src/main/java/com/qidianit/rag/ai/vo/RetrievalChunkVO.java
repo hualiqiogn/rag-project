@@ -35,4 +35,13 @@ public class RetrievalChunkVO {
      * 不能拿 0 冒充，否则会显示成"完全不相关"。
      */
     private Double score;
+
+    /**
+     * 排序分：单路时等于相似度；多路 RRF 融合后是 RRF 分（0.0x 量级）；
+     * rerank 精排后是重排模型给的相关性分
+     *
+     * <p>排序只认这个字段，{@link #score} 只做展示——RRF 分 0.016 塞给用户看，
+     * 用户会以为检索失败了。两个职责必须分两个字段，混用必然出错一个。
+     */
+    private Double rankScore;
 }

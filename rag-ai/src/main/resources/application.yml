@@ -27,3 +27,28 @@ spring:
 rag:
   crypto:
     aes-key: ${RAG_AES_KEY:k9Xh2mQpL4vR7tYz1aB3cD5eF7gH9iJ0kL2mN4oP6qR=}
+  # ---------- 对话生成（正式环境在 Nacos rag-ai-dev.yml 里覆盖） ----------
+  chat:
+    history-rounds: 5        # 拼 Prompt 带最近几轮历史（一轮 = 用户 + 助手两条）
+    stream-timeout-millis: 120000   # 流式生成总超时（网关 blockLast 的看门狗）
+  # ---------- 意图识别与改写（正式环境在 Nacos rag-ai-dev.yml 里覆盖） ----------
+  intent:
+    enabled: true            # 总开关：false 时全部按"知识库问答"处理，不花分类调用
+    min-length: 4            # 小于这个字数直接走澄清（不调模型）
+  rewrite:
+    enabled: true            # 指代改写开关
+    max-history-rounds: 2    # 改写时参考最近几轮原文
+    max-expand-ratio: 4      # 改写结果超过原文这个倍数就判为"模型在扩写"，丢弃
+    decompose:
+      enabled: true          # 复合问题拆解开关
+      min-length: 12         # 少于这个字数不拆（"注解和注释"拆了没意义）
+      max-queries: 3         # 拆出的检索式上限
+  retrieval:
+    top-k: 5                 # 最终进 Prompt 的条数
+    similarity-threshold: 0.35   # 一级检索阈值（实测标定：库外最高 0.22，库内 0.63~0.70）
+    max-context-chars: 6000  # 拼 Prompt 的上下文字符预算
+    route-top-k: 3           # 多路召回时每路取几条（融合后仍按 top-k 截断）
+    fallback-ratio: 0.7      # 二级降级阈值放宽系数（乘系数，不是减固定值）
+    rerank:
+      enabled: true          # 精排开关：false 或 rerank 场景没配模型时用粗排顺序
+      candidate-size: 20     # 进入精排的候选上限（rerank 逐条推理，20 条是成本折中）
