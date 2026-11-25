@@ -1,0 +1,178 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<!--
+  ============================================================================
+  用户 Mapper
+  ============================================================================
+  namespace 必须和 Mapper 接口的全限定名一模一样：
+      com.qidianit.rag.auth.mapper.SysUserMapper
+  这是 XML 与接口之间唯一的绑定关系，写错一个字母就会报
+  "Invalid bound statement (not found)"——本项目最常见的一类启动期错误。
+
+  select 的 id 必须等于接口里的方法名，parameterType 可省（MyBatis 能推断），
+  resultType 写"每一行映射成什么类型"。
+  ============================================================================
+-->
+<mapper namespace="com.qidianit.rag.auth.mapper.SysUserMapper">
+
+    <!--
+      用户列表行的映射。
+      前 14 个字段是 sys_user 的列，dept_name 来自 left join，
+      role_names 来自嵌套查询——这是本 XML 里唯一一个"一查多"的地方。
+
+      为什么用嵌套 select 而不是一次 join 完：
+        join 角色表会让一个用户变成多行（1 个管理员 + 3 个角色 = 3 行），
+        分页的 total 就错了，还得在 Java 里再合并。让 MyBatis 用第二条 SQL
+        按 user_id 取角色名，行数不受影响。代价是 N+1：一页 10 条 = 11 次查询。
+        教学项目这个量级完全够用；真要优化，见文件末尾的说明。
+    -->
+    <resultMap id="userVoMap" type="com.qidianit.rag.auth.vo.UserVO">
+        <id     column="id"              property="id"/>
+        <result column="username"        property="username"/>
+        <result column="user_type"       property="userType"/>
+        <result column="nickname"        property="nickname"/>
+        <result column="avatar"          property="avatar"/>
+        <result column="email"           property="email"/>
+        <result column="phone"           property="phone"/>
+        <result column="gender"          property="gender"/>
+        <result column="dept_id"         property="deptId"/>
+        <result column="dept_name"       property="deptName"/>
+        <result column="status"          property="status"/>
+        <result column="last_login_time" property="lastLoginTime"/>
+        <result column="last_login_ip"   property="lastLoginIp"/>
+        <result column="remark"          property="remark"/>
+        <result column="create_time"     property="createTime"/>
+        <collection property="roleNames" ofType="java.lang.String"
+                    column="id" select="selectRoleNamesByUserId"/>
+    </resultMap>
+
+    <!--
+      用户分页列表。
+
+      三处固定条件，一个都不能省：
+        u.deleted = 0        逻辑删除（手写 SQL 不经过 MP，得自己加）
+        u.user_type = ?      类型隔离，由 Service 强制传入，不接受前端任意值
+        d.deleted = 0        放在 join 的 on 里而不是 where 里——放 where 会把
+                             "没部门的前台用户"整行过滤掉（left join 退化成 inner join），
+                             这是最经典的 left join 踩坑点
+
+      order by u.id 保证翻页稳定；没有 order by 时 MySQL 不保证行序，
+      同一页可能重复出现同一条记录。
+    -->
+    <select id="selectUserPage" resultMap="userVoMap">
+        select u.id, u.username, u.user_type, u.nickname, u.avatar, u.email, u.phone,
+               u.gender, u.dept_id, u.status, u.last_login_time, u.last_login_ip,
+               u.remark, u.create_time,
+               d.dept_name
+        from sys_user u
+                 left join sys_dept d on d.id = u.dept_id and d.deleted = 0
+        where u.deleted = 0
+          and u.user_type = #{userType}
+        <if test="keyword != null and keyword != ''">
+            and (u.username like concat('%', #{keyword}, '%')
+                 or u.nickname like concat('%', #{keyword}, '%'))
+        </if>
+        order by u.id
+    </select>
+
+    <!-- 单个用户（编辑回显），条件同上 -->
+    <select id="selectUserVoById" resultMap="userVoMap">
+        select u.id, u.username, u.user_type, u.nickname, u.avatar, u.email, u.phone,
+               u.gender, u.dept_id, u.status, u.last_login_time, u.last_login_ip,
+               u.remark, u.create_time,
+               d.dept_name
+        from sys_user u
+                 left join sys_dept d on d.id = u.dept_id and d.deleted = 0
+        where u.deleted = 0
+          and u.id = #{id}
+    </select>
+
+    <!--
+      账号查重。
+
+      注意：这里【没有】deleted = 0。
+      uk_username 是普通唯一索引，逻辑删除的记录照样占着这个名字；
+      查重时排除已删记录，会出现"查重通过、插入报 Duplicate entry"的怪现象。
+      原则：唯一索引怎么约束，查重就怎么查。
+    -->
+    <select id="countUsername" resultType="int">
+        select count(*)
+        from sys_user
+        where username = #{username}
+    </select>
+
+    <!--
+      查用户拥有的角色标识：sys_user_role 中间表 → sys_role
+      两个过滤条件都不能省：
+        r.status = 0   停用的角色不该继续生效
+        r.deleted = 0  手写 SQL 不经过 MyBatis-Plus，逻辑删除得自己加
+      order by r.sort 保证返回顺序稳定，前端"角色标签"不会每次刷新都换位置
+    -->
+    <select id="selectRoleKeysByUserId" resultType="java.lang.String">
+        select r.role_key
+        from sys_role r
+                 join sys_user_role ur on ur.role_id = r.id
+        where ur.user_id = #{userId}
+          and r.status = 0
+          and r.deleted = 0
+        order by r.sort
+    </select>
+
+    <!--
+      角色名称列表（列表页展示）。
+
+      这个 select 被 userVoMap 的 collection 嵌套调用，参数是上一条 SQL 的 id 列。
+      嵌套查询走的是 SqlSession 直接调用，不经过 Mapper 接口代理，
+      所以接口上的 @Param 在这里不起作用，单值参数用任意名字都能取到。
+
+      不过滤 status：管理员要能看到"这个账号挂着哪些角色"，包括已停用的。
+    -->
+    <select id="selectRoleNamesByUserId" resultType="java.lang.String">
+        select r.role_name
+        from sys_role r
+                 join sys_user_role ur on ur.role_id = r.id
+        where ur.user_id = #{userId}
+          and r.deleted = 0
+        order by r.sort
+    </select>
+
+    <!--
+      回显用户当前分配的角色 ID。
+      故意不过滤 status / deleted：回显要如实反映库里存了什么，
+      停用的角色也要显示出来，否则保存时会被静默丢掉。
+    -->
+    <select id="selectRoleIdsByUserId" resultType="long">
+        select ur.role_id
+        from sys_user_role ur
+        where ur.user_id = #{userId}
+    </select>
+
+    <!-- 分配角色第一步：全删（物理删，关联表不做逻辑删除） -->
+    <delete id="deleteUserRolesByUserId">
+        delete from sys_user_role where user_id = #{userId}
+    </delete>
+
+    <!-- 分配角色第二步：全插 -->
+    <insert id="insertUserRoles">
+        insert into sys_user_role (user_id, role_id) values
+        <foreach collection="roleIds" item="rid" separator=",">
+            (#{userId}, #{rid})
+        </foreach>
+    </insert>
+
+    <!--
+      ==========================================================================
+      【关于 N+1 的课后延伸】
+      上面的 collection 嵌套查询，一页 10 条会发 11 条 SQL（1 条主查询 + 10 条角色）。
+      数量级小的时候这点开销可以忽略，但用户量上去之后有两种优化手段：
+        1. 主查询用 group_concat 把角色名拼成一个字符串，Java 侧 split 回 List；
+           一条 SQL 搞定，代价是 group_concat 默认 1024 字节截断（可调）。
+        2. collection 的 fetchType 设为 lazy，只在真正访问 roleNames 时才查；
+           再配 MyBatis 的二级缓存或本地缓存，重复用户不会重复查。
+      本项目选方案 0（就让它 N+1），因为课上讲清"为什么会慢"比"看起来很快"更有价值。
+      ==========================================================================
+    -->
+
+</mapper>

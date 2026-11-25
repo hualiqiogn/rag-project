@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<!--
+  ============================================================================
+  部门 Mapper
+  ============================================================================
+  namespace = 接口全限定名（com.qidianit.rag.auth.mapper.SysDeptMapper），
+  每个 select 的 id = 接口方法名。写错就是 Invalid bound statement。
+  ============================================================================
+-->
+<mapper namespace="com.qidianit.rag.auth.mapper.SysDeptMapper">
+
+    <!--
+      启用中的部门列表（下拉数据源）。
+      手写 SQL 不经过 MyBatis-Plus，逻辑删除要自己加 deleted = 0。
+    -->
+    <select id="selectEnabled" resultType="com.qidianit.rag.auth.vo.DeptVO">
+        select id, parent_id, dept_name, leader
+        from sys_dept
+        where deleted = 0
+          and status = 0
+        order by sort, id
+    </select>
+
+</mapper>

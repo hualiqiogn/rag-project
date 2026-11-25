@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<!--
+  ============================================================================
+  角色 Mapper
+  ============================================================================
+  namespace = SysRoleMapper 接口全限定名，select 的 id = 接口方法名。
+  中间表 sys_role_menu 没有实体，全部操作走这里的 SQL。
+  ============================================================================
+-->
+<mapper namespace="com.qidianit.rag.auth.mapper.SysRoleMapper">
+
+    <!--
+      结果映射：r.* 列 + 子查询统计出的 user_count
+      user_count 用相关子查询而不是 join count：
+        join 再 group by 会把"没有用户的角色"挤掉（count 为 0 的行被 inner join 吃掉），
+        左连接 + count(distinct ur.user_id) 也能做，但子查询一行一眼能看懂。
+    -->
+    <resultMap id="RoleVOMap" type="com.qidianit.rag.auth.vo.RoleVO">
+        <id     column="id"          property="id"/>
+        <result column="role_name"   property="roleName"/>
+        <result column="role_key"    property="roleKey"/>
+        <result column="data_scope"  property="dataScope"/>
+        <result column="sort"        property="sort"/>
+        <result column="status"      property="status"/>
+        <result column="remark"      property="remark"/>
+        <result column="user_count"  property="userCount"/>
+        <result column="create_time" property="createTime"/>
+    </resultMap>
+
+    <!--
+      分页查角色列表
+      keyword 用 CONCAT + like：#{} 预编译防注入，千万别写成 '%${keyword}%'
+      排序固定 sort, id，保证翻页时顺序稳定（分页不排序，第二页可能出现重复行）
+    -->
+    <select id="selectRolePage" resultMap="RoleVOMap">
+        select r.id, r.role_name, r.role_key, r.data_scope, r.sort, r.status, r.remark, r.create_time,
+               (select count(*) from sys_user_role ur where ur.role_id = r.id) as user_count
+        from sys_role r
+        where r.deleted = 0
+        <if test="keyword != null and keyword != ''">
+            and (r.role_name like concat('%', #{keyword}, '%')
+              or r.role_key  like concat('%', #{keyword}, '%'))
+        </if>
+        order by r.sort, r.id
+    </select>
+
+    <!-- 删除角色前的校验：角色下还挂着用户就不许删 -->
+    <select id="countUsersByRoleId" resultType="long">
+        select count(*)
+        from sys_user_role ur
+                 join sys_user u on u.id = ur.user_id
+        where ur.role_id = #{roleId}
+          and u.deleted = 0
+    </select>
+
+    <!-- 回显：角色当前拥有的全部菜单 ID（含按钮，含半选的父节点） -->
+    <select id="selectMenuIdsByRoleId" resultType="long">
+        select rm.menu_id
+        from sys_role_menu rm
+        where rm.role_id = #{roleId}
+    </select>
+
+    <!-- 分配菜单第一步：全删。物理删除，关联表不做逻辑删除 -->
+    <delete id="deleteRoleMenusByRoleId">
+        delete from sys_role_menu where role_id = #{roleId}
+    </delete>
+
+    <!--
+      分配菜单第二步：全插。foreach 拼 values，一次 insert 完事
+      （循环单条 insert 在菜单多时就是 30 次网络往返， teaching 时务必指出）
+    -->
+    <insert id="insertRoleMenus">
+        insert into sys_role_menu (role_id, menu_id) values
+        <foreach collection="menuIds" item="mid" separator=",">
+            (#{roleId}, #{mid})
+        </foreach>
+    </insert>
+
+    <!-- 删除菜单时反向清理：所有角色对这条菜单的授权一并作废，不留孤儿记录 -->
+    <delete id="deleteRoleMenusByMenuId">
+        delete from sys_role_menu where menu_id = #{menuId}
+    </delete>
+
+</mapper>

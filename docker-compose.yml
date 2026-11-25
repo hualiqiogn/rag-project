@@ -1,0 +1,54 @@
+services:
+  nacos:
+    # SCA 2025.0.0.0 内置 nacos-client 3.0.3，必须配 Nacos 3.x 服务端（官方 issue #4098）
+    image: nacos/nacos-server:v3.0.3
+    container_name: rag-nacos
+    environment:
+      MODE: standalone
+      NACOS_AUTH_IDENTITY_KEY: serverIdentity
+      NACOS_AUTH_IDENTITY_VALUE: security
+      NACOS_AUTH_TOKEN: SecretKey012345678901234567890123456789012345678901234567890123456789
+    ports:
+      - "8848:8848"    # Server 主端口（客户端 gRPC 自动用 9848）
+      - "9848:9848"    # 客户端 gRPC = 主端口 +1000
+      - "18080:8080"   # 3.0 控制台独立端口 8080，宿主机网关占用 8080，故映射到 18080
+    restart: unless-stopped
+
+  mysql:
+    image: mysql:8.0
+    container_name: rag-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: "123456"
+      TZ: Asia/Shanghai
+    ports:
+      # 宿主机用 3307：本机通常已装 MySQL 占用 3306，避免端口冲突
+      # 容器内部仍是 3306；宿主机上的业务服务连接串用 localhost:3307
+      - "3307:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_general_ci
+    restart: unless-stopped
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: rag-pgvector
+    environment:
+      POSTGRES_PASSWORD: "123456"
+      TZ: Asia/Shanghai
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  redis:
+    image: redis:7
+    container_name: rag-redis
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "--requirepass", "123456"]
+    restart: unless-stopped
+
+volumes:
+  mysql-data:
+  pg-data:

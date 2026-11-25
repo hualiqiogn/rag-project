@@ -1,0 +1,18 @@
+server:
+  port: 8085
+
+spring:
+  application:
+    name: rag-mcp-server
+  profiles:
+    active: dev
+  # 本服务不连 MySQL，只导通用基础配置 + 自己的配置
+  config:
+    import:
+      - optional:nacos:rag-common-${spring.profiles.active}.yml
+      - optional:nacos:rag-mcp-server-${spring.profiles.active}.yml
+  cloud:
+    nacos:
+      server-addr: 127.0.0.1:8848
+      username: nacos
+      password: nacos

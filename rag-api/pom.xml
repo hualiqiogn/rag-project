@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.qidianit</groupId>
+        <artifactId>rag-parent</artifactId>
+        <version>1.0.0</version>
+    </parent>
+
+    <artifactId>rag-api</artifactId>
+    <name>rag-api</name>
+    <description>跨服务契约层：DTO + 内部接口定义（不含 Entity、不含 Mapper、不含实现）</description>
+
+    <!--
+        这个模块的依赖必须极简，因为它会被多个服务引入（包括网关）。
+
+        禁止引入：
+          - spring-boot-starter-web     ：一旦被网关（WebFlux）引入，Spring Cloud Gateway 直接启动失败
+          - mybatis-plus / jdbc         ：契约层不该关心数据怎么存
+          - 任何业务模块（rag-auth 等） ：会形成循环依赖
+
+        只保留：
+          rag-common   ：为了复用统一返回体 R
+          validation   ：DTO 上的 @NotBlank 等校验注解
+    -->
+    <dependencies>
+        <dependency>
+            <groupId>com.qidianit</groupId>
+            <artifactId>rag-common</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.validation</groupId>
+            <artifactId>jakarta.validation-api</artifactId>
+        </dependency>
+    </dependencies>
+</project>

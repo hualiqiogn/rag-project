@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<!--
+============================================================================
+消息 Mapper（chat_message，MySQL 主库）
+============================================================================
+retrieved_chunks 是 JSON 列，实体里用 String 存 "[101,205,309]" 这样的字面量：
+本服务只在写入时拼、读取时解析，不需要 MySQL 对 JSON 内部结构做查询，
+加 TypeHandler 的收益抵不上复杂度。
+============================================================================
+-->
+<mapper namespace="com.qidianit.rag.ai.mapper.ChatMessageMapper">
+
+    <resultMap id="MessageMap" type="com.qidianit.rag.ai.entity.ChatMessage">
+        <id column="id" property="id"/>
+        <result column="session_id" property="sessionId"/>
+        <result column="user_id" property="userId"/>
+        <result column="msg_role" property="msgRole"/>
+        <result column="content" property="content"/>
+        <result column="model_code" property="modelCode"/>
+        <result column="prompt_tokens" property="promptTokens"/>
+        <result column="completion_tokens" property="completionTokens"/>
+        <result column="total_tokens" property="totalTokens"/>
+        <result column="retrieved_chunks" property="retrievedChunks"/>
+        <result column="cost_time" property="costTime"/>
+        <result column="msg_status" property="msgStatus"/>
+        <result column="create_time" property="createTime"/>
+    </resultMap>
+
+    <insert id="saveMessage" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        insert into chat_message
+            (session_id, user_id, msg_role, content, model_code,
+             prompt_tokens, completion_tokens, total_tokens,
+             retrieved_chunks, cost_time, msg_status)
+        values
+            (#{sessionId}, #{userId}, #{msgRole}, #{content}, #{modelCode},
+             #{promptTokens}, #{completionTokens}, #{totalTokens},
+             #{retrievedChunks,jdbcType=VARCHAR}, #{costTime}, #{msgStatus})
+    </insert>
+
+    <!--
+      先倒序取最近的 N 条，再在外层翻回正序：
+      直接正序 limit N 拿到的是"最早的 N 条"，对话一长就永远只记得开头。
+      外层排序按 id 而不是 create_time——同一秒内两条消息 time 相同，排序会抖。
+    -->
+    <select id="listRecent" resultMap="MessageMap">
+        select t.id, t.session_id, t.user_id, t.msg_role, t.content, t.model_code,
+               t.prompt_tokens, t.completion_tokens, t.total_tokens,
+               t.retrieved_chunks, t.cost_time, t.msg_status, t.create_time
+        from (
+            select id, session_id, user_id, msg_role, content, model_code,
+                   prompt_tokens, completion_tokens, total_tokens,
+                   retrieved_chunks, cost_time, msg_status, create_time
+            from chat_message
+            where session_id = #{sessionId}
+              and user_id = #{userId}
+            order by id desc
+            limit #{limit}
+        ) t
+        order by t.id
+    </select>
+
+</mapper>

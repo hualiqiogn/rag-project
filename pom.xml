@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.qidianit</groupId>
+    <artifactId>rag-parent</artifactId>
+    <version>1.0.0</version>
+    <packaging>pom</packaging>
+
+    <name>rag-parent</name>
+    <description>RAG 智能知识库助手 - 微服务父工程</description>
+
+    <properties>
+        <java.version>17</java.version>
+        <maven.compiler.source>17</maven.compiler.source>
+        <maven.compiler.target>17</maven.compiler.target>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+
+        <spring-boot.version>3.5.0</spring-boot.version>
+        <spring-cloud.version>2025.0.0</spring-cloud.version>
+        <spring-cloud-alibaba.version>2025.0.0.0</spring-cloud-alibaba.version>
+        <!-- 2026-11-10 从 1.0.0 升到 1.1.0：rag-ai 切 DeepSeek 需要 spring-ai-openai 1.1.0，
+             BOM 锁 1.0.0 会把 starter 的传递依赖拉回旧版，与 spring-ai-model 1.1.0 混用
+             在运行期炸 IllegalAccessError（AssistantMessage 构造器可见性变了）。
+             dashscope 1.1.0.0 本来就是按 spring-ai 1.1.0 构建的，升级后全项目版本对齐 -->
+        <spring-ai.version>1.1.0</spring-ai.version>
+
+        <jjwt.version>0.12.6</jjwt.version>
+        <mybatis-plus.version>3.5.12</mybatis-plus.version>
+    </properties>
+
+    <modules>
+        <module>rag-common</module>
+        <module>rag-api</module>
+        <module>rag-gateway</module>
+        <module>rag-auth</module>
+        <module>rag-ai</module>
+        <module>rag-ingest</module>
+        <module>rag-mcp-server</module>
+    </modules>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-dependencies</artifactId>
+                <version>${spring-boot.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.springframework.cloud</groupId>
+                <artifactId>spring-cloud-dependencies</artifactId>
+                <version>${spring-cloud.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>com.alibaba.cloud</groupId>
+                <artifactId>spring-cloud-alibaba-dependencies</artifactId>
+                <version>${spring-cloud-alibaba.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.springframework.ai</groupId>
+                <artifactId>spring-ai-bom</artifactId>
+                <version>${spring-ai.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+
+            <!-- 内部模块 -->
+            <dependency>
+                <groupId>com.qidianit</groupId>
+                <artifactId>rag-common</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.qidianit</groupId>
+                <artifactId>rag-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+
+            <!-- MyBatis-Plus（Spring Boot 3 专用 starter，与 boot3 starter 不混用） -->
+            <dependency>
+                <groupId>com.baomidou</groupId>
+                <artifactId>mybatis-plus-spring-boot3-starter</artifactId>
+                <version>${mybatis-plus.version}</version>
+            </dependency>
+            <!-- 3.5.9 起分页插件独立成模块，不加这个 PaginationInnerInterceptor 会找不到类 -->
+            <dependency>
+                <groupId>com.baomidou</groupId>
+                <artifactId>mybatis-plus-jsqlparser</artifactId>
+                <version>${mybatis-plus.version}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <build>
+        <pluginManagement>
+            <plugins>
+                <plugin>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-maven-plugin</artifactId>
+                    <version>${spring-boot.version}</version>
+                    <!--
+                      必须显式绑定 repackage！
+                      项目的父 pom 不是 spring-boot-starter-parent，所以没有继承它预置的
+                      repackage 执行配置。少了这段，mvn package 只会打出"瘦 jar"（没有
+                      Main-Class），java -jar 会报"没有主清单属性"。
+                      这是自建父 pom 时最典型的坑之一。
+                    -->
+                    <executions>
+                        <execution>
+                            <id>repackage</id>
+                            <goals>
+                                <goal>repackage</goal>
+                            </goals>
+                        </execution>
+                    </executions>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-compiler-plugin</artifactId>
+                    <version>3.13.0</version>
+                    <configuration>
+                        <source>17</source>
+                        <target>17</target>
+                        <encoding>UTF-8</encoding>
+                        <!--
+                          必须打开 -parameters！
+                          Spring MVC 的 @RequestParam / @PathVariable 不写 name 时，靠反射拿参数名，
+                          而 javac 默认不保留参数名。少了这个标志，接口会在运行期报
+                          "Name for argument of type [long] not specified"。
+                          spring-boot-starter-parent 默认已开，自建父 pom 必须自己加。
+                        -->
+                        <parameters>true</parameters>
+                    </configuration>
+                </plugin>
+            </plugins>
+        </pluginManagement>
+    </build>
+</project>

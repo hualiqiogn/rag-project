@@ -1,0 +1,29 @@
+target/
+*.class
+*.jar
+!.mvn/wrapper/maven-wrapper.jar
+
+.idea/
+*.iml
+.vscode/
+.settings/
+.classpath
+.project
+
+logs/
+*.log
+
+.DS_Store
+Thumbs.db
+
+application-local.yml
+
+# 发给学生的打包产物，不入库
+*.zip
+
+# 采集正文落盘目录（运行时产物，几十 MB 起，绝不能入库）
+data/
+
+# 个人求职材料与 AI 工作笔记，不开源
+简历-项目经历.md
+.workbuddy/

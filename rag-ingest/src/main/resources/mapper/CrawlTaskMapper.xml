@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.qidianit.rag.ingest.mapper.CrawlTaskMapper">
+
+    <resultMap id="CrawlTaskVOMap" type="com.qidianit.rag.ingest.vo.CrawlTaskVO">
+        <id column="id" property="id"/>
+        <result column="task_name" property="taskName"/>
+        <result column="source_type" property="sourceType"/>
+        <result column="source_url" property="sourceUrl"/>
+        <result column="cron_expr" property="cronExpr"/>
+        <result column="crawl_config" property="crawlConfig"/>
+        <result column="kb_id" property="kbId"/>
+        <result column="kb_name" property="kbName"/>
+        <result column="status" property="status"/>
+        <result column="run_status" property="runStatus"/>
+        <result column="last_message" property="lastMessage"/>
+        <result column="last_run_time" property="lastRunTime"/>
+        <result column="next_run_time" property="nextRunTime"/>
+        <result column="total_count" property="totalCount"/>
+        <result column="success_count" property="successCount"/>
+        <result column="fail_count" property="failCount"/>
+        <result column="create_time" property="createTime"/>
+    </resultMap>
+
+    <!-- jsonb 必须 cast 成 text，否则 PG 驱动返回 PGobject，MyBatis 映射 String 直接报错 -->
+    <sql id="baseColumns">
+        t.id, t.task_name, t.source_type, t.source_url, t.cron_expr,
+        t.crawl_config::text AS crawl_config,
+        t.kb_id, k.kb_name, t.status, t.run_status, t.last_message,
+        t.last_run_time, t.next_run_time,
+        t.total_count, t.success_count, t.fail_count, t.create_time
+    </sql>
+
+    <select id="selectPage" resultMap="CrawlTaskVOMap">
+        select <include refid="baseColumns"/>
+        from crawl_task t
+        left join kb_knowledge k on k.id = t.kb_id
+        where t.deleted = 0
+        <if test="keyword != null and keyword != ''">
+            and t.task_name like concat('%', #{keyword}, '%')
+        </if>
+        <if test="sourceType != null and sourceType != ''">
+            and t.source_type = #{sourceType}
+        </if>
+        order by t.id desc
+        limit #{size} offset #{offset}
+    </select>
+
+    <select id="selectPageCount" resultType="long">
+        select count(*) from crawl_task t
+        where t.deleted = 0
+        <if test="keyword != null and keyword != ''">
+            and t.task_name like concat('%', #{keyword}, '%')
+        </if>
+        <if test="sourceType != null and sourceType != ''">
+            and t.source_type = #{sourceType}
+        </if>
+    </select>
+
+    <!-- 条件里带 run_status=0：两个请求同时点"立即执行"，只有一个能拿到 -->
+    <update id="casStartRun">
+        update crawl_task
+        set run_status = 1, last_message = '执行中...', update_time = CURRENT_TIMESTAMP
+        where id = #{id} and deleted = 0 and run_status = 0
+    </update>
+
+    <update id="updateRunResult">
+        update crawl_task
+        set run_status = 0,
+            last_message = #{lastMessage},
+            total_count = #{totalCount},
+            success_count = #{successCount},
+            fail_count = #{failCount},
+            last_run_time = CURRENT_TIMESTAMP,
+            update_time = CURRENT_TIMESTAMP
+        where id = #{id}
+    </update>
+
+    <update id="updateTask">
+        update crawl_task
+        set task_name = #{req.taskName},
+            source_type = #{req.sourceType},
+            source_url = #{req.sourceUrl},
+            cron_expr = #{req.cronExpr},
+            crawl_config = #{req.crawlConfig}::jsonb,
+            kb_id = #{req.kbId},
+            status = #{req.status},
+            update_by = #{userId},
+            update_time = CURRENT_TIMESTAMP
+        where id = #{id} and deleted = 0
+    </update>
+
+    <select id="selectScheduled" resultType="com.qidianit.rag.ingest.entity.CrawlTask">
+        select id, task_name, cron_expr, next_run_time
+        from crawl_task
+        where deleted = 0 and status = 1 and run_status = 0
+          and cron_expr is not null and cron_expr != ''
+    </select>
+
+    <!-- 新增：与 updateTask 同理，crawl_config 必须显式 cast 成 jsonb -->
+    <insert id="createTask" useGeneratedKeys="true" keyProperty="id">
+        insert into crawl_task
+            (task_name, source_type, source_url, cron_expr, crawl_config, kb_id,
+             status, run_status, total_count, success_count, fail_count,
+             deleted, create_by, create_time)
+        values
+            (#{taskName}, #{sourceType}, #{sourceUrl}, #{cronExpr}, #{crawlConfig}::jsonb, #{kbId},
+             #{status}, #{runStatus}, #{totalCount}, #{successCount}, #{failCount},
+             #{deleted}, #{createBy}, CURRENT_TIMESTAMP)
+    </insert>
+
+    <select id="selectVoById" resultMap="CrawlTaskVOMap">
+        select <include refid="baseColumns"/>
+        from crawl_task t
+        left join kb_knowledge k on k.id = t.kb_id
+        where t.id = #{id} and t.deleted = 0
+    </select>
+
+    <update id="updateNextRunTime">
+        update crawl_task set next_run_time = #{nextRunTime}, update_time = CURRENT_TIMESTAMP
+        where id = #{id}
+    </update>
+
+</mapper>

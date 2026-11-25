@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.qidianit</groupId>
+        <artifactId>rag-parent</artifactId>
+        <version>1.0.0</version>
+    </parent>
+
+    <artifactId>rag-ai</artifactId>
+    <name>rag-ai</name>
+    <description>AI 服务：RAG 问答、Function Calling、会话（阶段 4 起充实）</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.qidianit</groupId>
+            <artifactId>rag-common</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+        <!-- @Valid / @Size 参数校验：没有它校验注解全是摆设 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.alibaba.cloud</groupId>
+            <artifactId>spring-cloud-starter-alibaba-nacos-discovery</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.alibaba.cloud</groupId>
+            <artifactId>spring-cloud-starter-alibaba-nacos-config</artifactId>
+        </dependency>
+
+        <!-- ==================== 数据访问 ====================
+             本服务连两个库：MySQL rag_ai（会话/消息，MyBatis 走它）
+             和 PostgreSQL rag_ingest（kb_chunk，只读，手写 SQL）。
+             两个驱动都要有，否则启动时 DataSource 建不起来 -->
+        <dependency>
+            <groupId>com.baomidou</groupId>
+            <artifactId>mybatis-plus-spring-boot3-starter</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.baomidou</groupId>
+            <artifactId>mybatis-plus-jsqlparser</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.mysql</groupId>
+            <artifactId>mysql-connector-j</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!-- ==================== 大模型（对话 + 向量化） ====================
+             两个提供方按 spring.ai.model.{chat,embedding} 属性选择装配：
+             - chat   = openai    → DeepSeek（OpenAI 兼容协议，qwen 免费额度耗尽后切换）
+             - embedding = dashscope → 百炼 text-embedding-v4（DeepSeek 无 embedding 服务）
+             必须显式配 embedding：OpenAI 的 embedding 自动装配 matchIfMissing=true，
+             不写选择器会把 DashScopeEmbeddingModel 顶掉，问句向量化会打到 DeepSeek 上 404 -->
+        <dependency>
+            <groupId>com.alibaba.cloud.ai</groupId>
+            <artifactId>spring-ai-alibaba-autoconfigure-dashscope</artifactId>
+            <version>1.1.0.0</version>
+        </dependency>
+
+        <!-- OpenAI 兼容客户端：指向 DeepSeek。starter 内含
+             spring-ai-openai + spring-ai-autoconfigure-model-openai + retry -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-model-openai</artifactId>
+            <version>1.1.0</version>
+        </dependency>
+
+        <!--
+            必须显式写 1.1.0：父 pom 的 spring-ai-bom 把 spring-ai-model 锁在 1.0.0，
+            而 dashscope 1.1.0.0 的自动装配引用了 1.1.0 才有的类
+            （如 org.springframework.ai.audio.tts.TextToSpeechModel），
+            版本被 BOM 拉回 1.0.0 会在启动期炸 NoClassDefFoundError。
+            父 pom 升级到 1.1.0 之后这一行连同注释可以删。
+        -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-model</artifactId>
+            <version>1.1.0</version>
+        </dependency>
+
+        <!-- ==================== 模型工厂的另外两套协议 ====================
+             「大模型管理」里可以配 dashscope / ollama / openai 三种厂商，
+             工厂按记录里的 Key 与地址临时建客户端，所以这里只需要**客户端库**，
+             不需要自动配置：
+
+             - spring-ai-openai 已经由上面的 starter 带进来，不必重复声明
+             - ollama 只引客户端 jar，不引 spring-ai-autoconfigure-model-ollama：
+               那个会自动装配一个 ollamaChatModel Bean，而本服务的调用一律由
+               ModelFactory 现建，多一个没人用的 Bean 只是多一处启动期风险 -->
+
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-ollama</artifactId>
+            <version>1.1.0</version>
+        </dependency>
+
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <scope>provided</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+</project>

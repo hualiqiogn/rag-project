@@ -1,0 +1,29 @@
+server:
+  port: 8083
+
+spring:
+  application:
+    name: rag-ai
+  profiles:
+    active: dev
+  config:
+    import:
+      - optional:nacos:rag-common-${spring.profiles.active}.yml
+      - optional:nacos:rag-datasource-${spring.profiles.active}.yml
+      - optional:nacos:rag-ai-${spring.profiles.active}.yml
+  cloud:
+    nacos:
+      server-addr: 127.0.0.1:8848
+      username: nacos
+      password: nacos
+
+# API Key 的 AES-GCM 密钥（Base64，32 字节）
+#
+# 只作为本地兜底：正式环境请在 Nacos rag-ai-dev.yml 里配 rag.crypto.aes-key，
+# 或用环境变量 RAG_AES_KEY 覆盖。生成方式：openssl rand -base64 32
+#
+# 这个 Key 一旦更换，库里所有 api_key 密文都解不开，只能到模型管理页重新录入。
+# 所以它必须和数据库备份分开存放——一起备份等于没加密。
+rag:
+  crypto:
+    aes-key: ${RAG_AES_KEY:k9Xh2mQpL4vR7tYz1aB3cD5eF7gH9iJ0kL2mN4oP6qR=}

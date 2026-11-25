@@ -1,0 +1,18 @@
+server:
+  port: 8084
+
+spring:
+  application:
+    name: rag-ingest
+  profiles:
+    active: dev
+  config:
+    import:
+      - optional:nacos:rag-common-${spring.profiles.active}.yml
+      - optional:nacos:rag-datasource-${spring.profiles.active}.yml
+      - optional:nacos:rag-ingest-${spring.profiles.active}.yml
+  cloud:
+    nacos:
+      server-addr: 127.0.0.1:8848
+      username: nacos
+      password: nacos

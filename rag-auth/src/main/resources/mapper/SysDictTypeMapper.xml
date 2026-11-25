@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<!--
+  ============================================================================
+  字典类型 Mapper
+  ============================================================================
+  namespace = 接口全限定名，select 的 id = 接口方法名。
+  注意：XML 注释里不要出现连续四个减号，SAX 解析会直接报错（项目里踩过）。
+  ============================================================================
+-->
+<mapper namespace="com.qidianit.rag.auth.mapper.SysDictTypeMapper">
+
+    <resultMap id="DictTypeVOMap" type="com.qidianit.rag.auth.vo.DictTypeVO">
+        <id     column="id"          property="id"/>
+        <result column="dict_name"   property="dictName"/>
+        <result column="dict_type"   property="dictType"/>
+        <result column="status"      property="status"/>
+        <result column="remark"      property="remark"/>
+        <result column="item_count"  property="itemCount"/>
+        <result column="create_time" property="createTime"/>
+    </resultMap>
+
+    <!--
+      分页查字典类型
+      item_count 用相关子查询统计，和角色列表统计 user_count 是同一套写法：
+        子查询能保住"还没有字典项的类型"（count=0），join 会被过滤掉。
+
+      【一个必须点出来的细节】子查询里的 i.deleted = 0 不能省。
+      漏掉的话，逻辑删除的字典项仍然被计数，界面上出现"显示 3 条、实际只有 2 条"，
+      而删类型时又因为 count>0 被拦住 —— 数据看起来坏了，其实只是 SQL 少了个条件。
+    -->
+    <select id="selectTypePage" resultMap="DictTypeVOMap">
+        select t.id, t.dict_name, t.dict_type, t.status, t.remark, t.create_time,
+               (select count(*) from sys_dict_item i
+                 where i.dict_type = t.dict_type and i.deleted = 0) as item_count
+        from sys_dict_type t
+        where t.deleted = 0
+        <if test="keyword != null and keyword != ''">
+            and (t.dict_name like concat('%', #{keyword}, '%')
+              or t.dict_type like concat('%', #{keyword}, '%'))
+        </if>
+        order by t.id
+    </select>
+
+    <!-- 删除类型前的校验：字典项是按 dict_type 字符串关联的，不是 type_id -->
+    <select id="countItemsByType" resultType="long">
+        select count(*)
+        from sys_dict_item
+        where dict_type = #{dictType}
+          and deleted = 0
+    </select>
+
+    <!--
+      物理删除：不走 MyBatis-Plus 的 deleteById（那是逻辑删除）。
+      表上有 uk_dict_type 唯一索引，逻辑删除会让编码永久被占用，
+      删掉 test_color 后就再也建不出 test_color —— 详见接口 javadoc。
+    -->
+    <delete id="deletePhysically">
+        delete from sys_dict_type where id = #{id}
+    </delete>
+
+</mapper>

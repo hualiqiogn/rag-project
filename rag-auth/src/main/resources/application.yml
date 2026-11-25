@@ -1,0 +1,19 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: rag-auth
+  profiles:
+    active: dev
+  # 只保留"去 Nacos 取配置"所需的最小配置，业务配置全部在 Nacos
+  config:
+    import:
+      - optional:nacos:rag-common-${spring.profiles.active}.yml
+      - optional:nacos:rag-datasource-${spring.profiles.active}.yml
+      - optional:nacos:rag-auth-${spring.profiles.active}.yml
+  cloud:
+    nacos:
+      server-addr: 127.0.0.1:8848
+      username: nacos
+      password: nacos

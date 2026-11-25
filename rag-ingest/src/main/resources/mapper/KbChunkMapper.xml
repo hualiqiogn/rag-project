@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<!--
+============================================================================
+分块 Mapper（kb_chunk，含 pgvector 向量列）
+============================================================================
+namespace 必须等于接口全限定名，写错就是 "Invalid bound statement (not found)"。
+
+本文件与其它 XML 最大的不同：两个 PG 扩展类型
+  embedding  VECTOR(1024)  实体里是 String 字面量 "[0.1,0.2]"，插入时 ::vector 强转
+  metadata   JSONB         实体里是 JSON 字符串，插入时 ::jsonb 强转
+
+两个参数都必须写 jdbcType=VARCHAR：参数为 null 时 MyBatis 推不出类型，
+PG 驱动会抛 "无法推断 SQL 类型"。null::vector 是合法表达式，结果为 null，不报错。
+============================================================================
+-->
+<mapper namespace="com.qidianit.rag.ingest.mapper.KbChunkMapper">
+
+    <resultMap id="ChunkVoMap" type="com.qidianit.rag.ingest.vo.ChunkVO">
+        <id column="id" property="id"/>
+        <result column="doc_id" property="docId"/>
+        <result column="chunk_index" property="chunkIndex"/>
+        <result column="content" property="content"/>
+        <result column="content_length" property="contentLength"/>
+        <result column="metadata" property="metadata"/>
+        <result column="enabled" property="enabled"/>
+        <result column="create_time" property="createTime"/>
+    </resultMap>
+
+    <!--
+      批量插入。
+
+      create_time 不写：交给列默认值 CURRENT_TIMESTAMP，与 kb_document / kb_knowledge
+      的 insert 保持同一惯例——时间戳只有一种出处。
+
+      tokens 不写：目前没有 tokenizer，填估算值会让"上下文长度控制"失真，等接入模型再补。
+
+      enabled 由 Service 显式传 1，不靠列默认值：默认值在"批量插入漏列"时会静默生效，
+      写进列清单里，评审时能一眼看到"新块参与检索"。
+    -->
+    <insert id="saveBatch">
+        insert into kb_chunk
+            (kb_id, doc_id, chunk_index, content, content_length, embedding, metadata, enabled)
+        values
+        <foreach collection="chunks" item="chunk" separator=",">
+            (#{chunk.kbId}, #{chunk.docId}, #{chunk.chunkIndex}, #{chunk.content},
+             #{chunk.contentLength},
+             #{chunk.embedding,jdbcType=VARCHAR}::vector,
+             #{chunk.metadata,jdbcType=VARCHAR}::jsonb,
+             #{chunk.enabled})
+        </foreach>
+    </insert>
+
+    <delete id="removeByDocId">
+        delete from kb_chunk where doc_id = #{docId}
+    </delete>
+
+    <select id="countByDocId" resultType="int">
+        select count(*) from kb_chunk where doc_id = #{docId}
+    </select>
+
+    <!-- 分块预览：不查 embedding（10KB/块的无用负载），按 chunk_index 升序 -->
+    <select id="listByDocId" resultMap="ChunkVoMap">
+        select id, doc_id, chunk_index, content, content_length, metadata, enabled, create_time
+        from kb_chunk
+        where doc_id = #{docId}
+        order by chunk_index
+    </select>
+
+</mapper>

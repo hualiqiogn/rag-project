@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<!--
+  ============================================================================
+  字典项 Mapper
+  ============================================================================
+-->
+<mapper namespace="com.qidianit.rag.auth.mapper.SysDictItemMapper">
+
+    <resultMap id="DictItemVOMap" type="com.qidianit.rag.auth.vo.DictItemVO">
+        <id     column="id"          property="id"/>
+        <result column="dict_type"   property="dictType"/>
+        <result column="item_label"  property="itemLabel"/>
+        <result column="item_value"  property="itemValue"/>
+        <result column="tag_type"    property="tagType"/>
+        <result column="sort"        property="sort"/>
+        <result column="is_default"  property="isDefault"/>
+        <result column="status"      property="status"/>
+        <result column="remark"      property="remark"/>
+        <result column="create_time" property="createTime"/>
+    </resultMap>
+
+    <!--
+      分页查某字典下的字典项
+      排序 sort, id：保证翻页顺序稳定，也保证下拉框顺序和后台看到的顺序一致
+    -->
+    <select id="selectItemPage" resultMap="DictItemVOMap">
+        select i.id, i.dict_type, i.item_label, i.item_value, i.tag_type, i.sort,
+               i.is_default, i.status, i.remark, i.create_time
+        from sys_dict_item i
+        where i.deleted = 0
+          and i.dict_type = #{dictType}
+        <if test="keyword != null and keyword != ''">
+            and (i.item_label like concat('%', #{keyword}, '%')
+              or i.item_value like concat('%', #{keyword}, '%'))
+        </if>
+        order by i.sort, i.id
+    </select>
+
+    <!--
+      下拉数据源：只返回"项正常 + 类型正常"的字典项
+      join 条件里带上 t.deleted = 0 and t.status = 0：
+        把过滤写在 on 里而不是 where 里，语义更准确（左表是 i，这里用 inner join 也无所谓，
+        但条件位置统一放 on，读的时候不用来回跳）。
+    -->
+    <select id="selectEnabledItems" resultMap="DictItemVOMap">
+        select i.id, i.dict_type, i.item_label, i.item_value, i.tag_type, i.sort,
+               i.is_default, i.status, i.remark
+        from sys_dict_item i
+                 join sys_dict_type t
+                      on t.dict_type = i.dict_type
+                          and t.deleted = 0
+                          and t.status = 0
+        where i.dict_type = #{dictType}
+          and i.deleted = 0
+          and i.status = 0
+        order by i.sort, i.id
+    </select>
+
+    <!-- 物理删除（理由见 SysDictTypeMapper.xml 的同名语句） -->
+    <delete id="deletePhysically">
+        delete from sys_dict_item where id = #{id}
+    </delete>
+
+</mapper>

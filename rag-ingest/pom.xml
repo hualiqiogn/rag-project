@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.qidianit</groupId>
+        <artifactId>rag-parent</artifactId>
+        <version>1.0.0</version>
+    </parent>
+
+    <artifactId>rag-ingest</artifactId>
+    <name>rag-ingest</name>
+    <description>采集服务：文档采集、解析、分块、向量化入库（阶段 3 起充实）</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.qidianit</groupId>
+            <artifactId>rag-common</artifactId>
+        </dependency>
+        <!-- 跨服务统一的分页结构 PageResult 在 rag-api 里 -->
+        <dependency>
+            <groupId>com.qidianit</groupId>
+            <artifactId>rag-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.jsoup</groupId>
+            <artifactId>jsoup</artifactId>
+            <version>1.18.3</version>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.alibaba.cloud</groupId>
+            <artifactId>spring-cloud-starter-alibaba-nacos-discovery</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.alibaba.cloud</groupId>
+            <artifactId>spring-cloud-starter-alibaba-nacos-config</artifactId>
+        </dependency>
+
+        <!-- 数据库：本服务独占 rag_ingest 库（PostgreSQL 16 + pgvector） -->
+        <dependency>
+            <groupId>com.baomidou</groupId>
+            <artifactId>mybatis-plus-spring-boot3-starter</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.baomidou</groupId>
+            <artifactId>mybatis-plus-jsqlparser</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.minio</groupId>
+            <artifactId>minio</artifactId>
+            <version>8.5.17</version>
+        </dependency>
+
+        <!-- ==================== 索引管线：解析 + 向量化 ==================== -->
+
+        <!-- DashScope 自动装配：提供 EmbeddingModel（kb_chunk.embedding 靠它算） -->
+        <dependency>
+            <groupId>com.alibaba.cloud.ai</groupId>
+            <artifactId>spring-ai-alibaba-autoconfigure-dashscope</artifactId>
+            <version>1.1.0.0</version>
+        </dependency>
+
+        <!--
+            必须显式写 1.1.0：父 pom 的 spring-ai-bom 把 core 锁在 1.0.0，
+            而下面的 document-reader 是 1.1.0、dashscope 是 1.1.0.0。
+            版本错配会在启动期炸：dashscope 1.1.0.0 的自动装配引用了
+            org.springframework.ai.audio.tts.TextToSpeechModel，该类只存在于
+            spring-ai-model 1.1.0，1.0.0 里没有 → NoClassDefFoundError，
+            整个服务起不来。父 pom 升级到 1.1.0 之后这几行连带注释可以删。
+        -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-model</artifactId>
+            <version>1.1.0</version>
+        </dependency>
+
+        <!-- 文档读取器：每种格式一个，对应 doc 包下的读取策略 -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-pdf-document-reader</artifactId>
+            <version>1.1.0</version>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-jsoup-document-reader</artifactId>
+            <version>1.1.0</version>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-markdown-document-reader</artifactId>
+            <version>1.1.0</version>
+        </dependency>
+        <!-- Tika：Word(docx) 走它，顺带把 PDFBox 等传递依赖带进来（PDF 策略需要） -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-tika-document-reader</artifactId>
+            <version>1.1.0</version>
+        </dependency>
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <scope>provided</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+</project>

@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<!--
+  ============================================================================
+  菜单 Mapper
+  ============================================================================
+  namespace = 接口全限定名，每个 select 的 id = 接口方法名。
+  ============================================================================
+-->
+<mapper namespace="com.qidianit.rag.auth.mapper.SysMenuMapper">
+
+    <!--
+      结果映射：列名 → 属性名
+      全局开了 map-underscore-to-camel-case，其实靠驼峰自动映射也能跑通；
+      这里仍然把 resultMap 写明，原因是：
+        ① 表里加了字段而实体没加（如 remark），自动映射会静默忽略，写明了看得见；
+        ② 以后出现 "order_no → sortNo" 这类不同名列，改这里就行，不用动 SQL；
+        ③ 教学期让映射关系显式可见，出问题能一眼定位。
+    -->
+    <resultMap id="SysMenuMap" type="com.qidianit.rag.auth.entity.SysMenu">
+        <id     column="id"          property="id"/>
+        <result column="parent_id"   property="parentId"/>
+        <result column="menu_name"   property="menuName"/>
+        <result column="menu_type"   property="menuType"/>
+        <result column="path"        property="path"/>
+        <result column="component"   property="component"/>
+        <result column="perms"       property="perms"/>
+        <result column="icon"        property="icon"/>
+        <result column="sort"        property="sort"/>
+        <result column="visible"     property="visible"/>
+        <result column="status"      property="status"/>
+        <result column="remark"      property="remark"/>
+        <result column="deleted"     property="deleted"/>
+        <result column="create_by"   property="createBy"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_by"   property="updateBy"/>
+        <result column="update_time" property="updateTime"/>
+    </resultMap>
+
+    <!--
+      查某用户可见的全部菜单 + 权限点（三表 join：菜单 ← 角色菜单 ← 用户角色）
+
+      distinct 不能省：一个用户挂两个角色时同一条菜单会被 join 出两遍，
+      前端菜单树就出现重复项——权限模块最经典的 bug。
+
+      这里故意不过滤 menu_type 和 visible：
+      M/C 给侧边栏用，F 按钮给 perms 用，一条 SQL 服务两个用途，过滤放 Java 里做。
+    -->
+    <select id="selectByUserId" resultMap="SysMenuMap">
+        select distinct m.id, m.parent_id, m.menu_name, m.menu_type, m.path, m.component,
+                        m.perms, m.icon, m.sort, m.visible, m.status, m.remark, m.deleted,
+                        m.create_by, m.create_time, m.update_by, m.update_time
+        from sys_menu m
+                 join sys_role_menu rm on rm.menu_id = m.id
+                 join sys_user_role ur on ur.role_id = rm.role_id
+        where ur.user_id = #{userId}
+          and m.status = 0
+          and m.deleted = 0
+        order by m.parent_id, m.sort, m.id
+    </select>
+
+    <!--
+      管理端结果映射：MenuTreeVO（全字段 + role_count）
+      注意这里多了 role_count，实体里没有这个字段，所以必须用独立 resultMap，
+      不能复用上面的 SysMenuMap（那个映射的是实体，属性名也对不上）。
+    -->
+    <resultMap id="MenuTreeVOMap" type="com.qidianit.rag.auth.vo.MenuTreeVO">
+        <id     column="id"          property="id"/>
+        <result column="parent_id"   property="parentId"/>
+        <result column="menu_name"   property="menuName"/>
+        <result column="menu_type"   property="menuType"/>
+        <result column="path"        property="path"/>
+        <result column="component"   property="component"/>
+        <result column="perms"       property="perms"/>
+        <result column="icon"        property="icon"/>
+        <result column="sort"        property="sort"/>
+        <result column="visible"     property="visible"/>
+        <result column="status"      property="status"/>
+        <result column="remark"      property="remark"/>
+        <result column="role_count"  property="roleCount"/>
+        <result column="create_time" property="createTime"/>
+    </resultMap>
+
+    <!--
+      全量菜单（菜单管理页）
+
+      两个"故意不过滤"：
+        1) 不按 status 过滤：停用的菜单必须能被看见、被改回来，
+           过滤掉的话停用一次就等于删了；
+        2) 不按用户过滤：管理页看的是系统全量，不是"我能看到什么"。
+
+      role_count 用相关子查询：一条 LEFT JOIN + group by 也能算，
+      但子查询一行看得懂，且菜单总量就几十条，性能差异可以忽略。
+    -->
+    <select id="selectAllMenus" resultMap="MenuTreeVOMap">
+        select m.id, m.parent_id, m.menu_name, m.menu_type, m.path, m.component,
+               m.perms, m.icon, m.sort, m.visible, m.status, m.remark, m.create_time,
+               (select count(*) from sys_role_menu rm where rm.menu_id = m.id) as role_count
+        from sys_menu m
+        where m.deleted = 0
+        order by m.parent_id, m.sort, m.id
+    </select>
+
+    <!-- 删除菜单前：有没有子节点。手写 SQL 不经过 MP，逻辑删除条件要自己加 -->
+    <select id="countChildren" resultType="long">
+        select count(*)
+        from sys_menu
+        where parent_id = #{parentId}
+          and deleted = 0
+    </select>
+
+    <!-- 路由地址唯一性校验；excludeId 用于修改时排除自己，否则永远和自己冲突 -->
+    <select id="countByPath" resultType="long">
+        select count(*)
+        from sys_menu
+        where path = #{path}
+          and deleted = 0
+        <if test="excludeId != null">
+            and id != #{excludeId}
+        </if>
+    </select>
+
+    <!-- 权限标识唯一性校验，同上 -->
+    <select id="countByPerms" resultType="long">
+        select count(*)
+        from sys_menu
+        where perms = #{perms}
+          and deleted = 0
+        <if test="excludeId != null">
+            and id != #{excludeId}
+        </if>
+    </select>
+
+</mapper>

@@ -1,0 +1,18 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: rag-gateway
+  profiles:
+    active: dev
+  # 网关只导通用配置 + 自己的路由配置；绝不导数据源（WebFlux 不连库）
+  config:
+    import:
+      - optional:nacos:rag-common-${spring.profiles.active}.yml
+      - optional:nacos:rag-gateway-${spring.profiles.active}.yml
+  cloud:
+    nacos:
+      server-addr: 127.0.0.1:8848
+      username: nacos
+      password: nacos

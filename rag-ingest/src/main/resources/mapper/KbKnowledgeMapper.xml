@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.qidianit.rag.ingest.mapper.KbKnowledgeMapper">
+
+    <resultMap id="KbOptionMap" type="com.qidianit.rag.ingest.vo.KbOptionVO">
+        <id column="id" property="id"/>
+        <result column="kb_name" property="kbName"/>
+        <result column="kb_code" property="kbCode"/>
+    </resultMap>
+
+    <!-- 管理页列表 / 详情共用的映射：列名与 VO 属性名一一对应 -->
+    <resultMap id="KbKnowledgeVOMap" type="com.qidianit.rag.ingest.vo.KbKnowledgeVO">
+        <id column="id" property="id"/>
+        <result column="kb_name" property="kbName"/>
+        <result column="kb_code" property="kbCode"/>
+        <result column="description" property="description"/>
+        <result column="embedding_model" property="embeddingModel"/>
+        <result column="dimension" property="dimension"/>
+        <result column="chunk_size" property="chunkSize"/>
+        <result column="chunk_overlap" property="chunkOverlap"/>
+        <result column="doc_count" property="docCount"/>
+        <result column="chunk_count" property="chunkCount"/>
+        <result column="status" property="status"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_time" property="updateTime"/>
+    </resultMap>
+
+    <!-- 列表与详情共用列，避免两处漏字段 -->
+    <sql id="voColumns">
+        id, kb_name, kb_code, description, embedding_model, dimension,
+        chunk_size, chunk_overlap, doc_count, chunk_count, status,
+        create_time, update_time
+    </sql>
+
+    <!-- 列表与 count 共用过滤条件：两条语句的 where 必须一模一样，
+         否则会出现"翻到第 2 页是空的，但总数说有 30 条" -->
+    <sql id="pageWhere">
+        where deleted = 0
+        <if test="keyword != null and keyword != ''">
+            and (kb_name like concat('%', #{keyword}, '%')
+                 or kb_code like concat('%', #{keyword}, '%'))
+        </if>
+        <if test="status != null">
+            and status = #{status}
+        </if>
+    </sql>
+
+    <!-- ================= 下拉 ================= -->
+
+    <select id="selectOptions" resultMap="KbOptionMap">
+        select id, kb_name, kb_code
+        from kb_knowledge
+        where deleted = 0
+          and status = 0
+        order by id
+    </select>
+
+    <select id="countById" resultType="long">
+        select count(*)
+        from kb_knowledge
+        where id = #{id} and deleted = 0
+    </select>
+
+    <!-- ================= 管理页 ================= -->
+
+    <select id="selectPage" resultMap="KbKnowledgeVOMap">
+        select <include refid="voColumns"/>
+        from kb_knowledge
+        <include refid="pageWhere"/>
+        order by id desc
+        limit #{size} offset #{offset}
+    </select>
+
+    <select id="selectPageCount" resultType="long">
+        select count(*)
+        from kb_knowledge
+        <include refid="pageWhere"/>
+    </select>
+
+    <select id="selectVoById" resultMap="KbKnowledgeVOMap">
+        select <include refid="voColumns"/>
+        from kb_knowledge
+        where id = #{id} and deleted = 0
+    </select>
+
+    <!-- 编码查重不过滤 deleted：uk_kb_code 是物理唯一约束，逻辑删除的编码依然占位 -->
+    <select id="countByCode" resultType="long">
+        select count(*)
+        from kb_knowledge
+        where kb_code = #{kbCode}
+        <if test="excludeId != null">
+            and id != #{excludeId}
+        </if>
+    </select>
+
+    <select id="countDocByKbId" resultType="long">
+        select count(*)
+        from kb_document
+        where kb_id = #{kbId} and deleted = 0
+    </select>
+
+    <insert id="insertKb" useGeneratedKeys="true" keyProperty="id">
+        insert into kb_knowledge
+            (kb_name, kb_code, description, embedding_model, dimension,
+             chunk_size, chunk_overlap, doc_count, chunk_count, status,
+             owner_id, deleted, create_by, create_time)
+        values
+            (#{kbName}, #{kbCode}, #{description}, #{embeddingModel}, #{dimension},
+             #{chunkSize}, #{chunkOverlap}, 0, 0, #{status},
+             #{ownerId}, 0, #{createBy}, CURRENT_TIMESTAMP)
+    </insert>
+
+    <!-- 只 set 可编辑列：编码、模型、维度、两个计数列都不动（原因见 Mapper 接口注释） -->
+    <update id="updateKb">
+        update kb_knowledge
+        set kb_name = #{req.kbName},
+            description = #{req.description},
+            chunk_size = #{req.chunkSize},
+            chunk_overlap = #{req.chunkOverlap},
+            status = #{req.status},
+            update_by = #{userId},
+            update_time = CURRENT_TIMESTAMP
+        where id = #{id} and deleted = 0
+    </update>
+
+    <!-- 逻辑删除：知识库是文档与分块的外键上游，物理删会留下一堆孤儿数据 -->
+    <update id="logicDelete">
+        update kb_knowledge
+        set deleted = 1,
+            update_by = #{userId},
+            update_time = CURRENT_TIMESTAMP
+        where id = #{id} and deleted = 0
+    </update>
+
+    <!-- 管线取分块策略与向量维度用的实体查询。
+         显式列清单（不用 select *）：这张表以后加列，管线不该被动多拿数据 -->
+    <select id="getById" resultType="com.qidianit.rag.ingest.entity.KbKnowledge">
+        select id, kb_name, kb_code, description, embedding_model, dimension,
+               chunk_size, chunk_overlap, doc_count, chunk_count, status, owner_id,
+               deleted, create_by, create_time, update_by, update_time
+        from kb_knowledge
+        where id = #{id}
+          and deleted = 0
+    </select>
+
+    <!-- 重算知识库统计：doc_count = 未删除文档数，chunk_count = 启用中的分块数。
+         用子查询按实际数据重算而不是增量累加，重建索引、重跑管线都不会让数字漂 -->
+    <update id="refreshStats">
+        update kb_knowledge k
+        set doc_count = (select count(*) from kb_document d
+                          where d.kb_id = k.id and d.deleted = 0),
+            chunk_count = (select count(*) from kb_chunk c
+                            where c.kb_id = k.id and c.enabled = 1),
+            update_time = CURRENT_TIMESTAMP
+        where k.id = #{kbId}
+    </update>
+
+</mapper>

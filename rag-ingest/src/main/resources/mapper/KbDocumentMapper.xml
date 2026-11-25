@@ -1,0 +1,214 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.qidianit.rag.ingest.mapper.KbDocumentMapper">
+
+    <!-- 列表与详情共用映射。注意没有 file_path：VO 里不给，SQL 也就不查，
+         少一个字段就少一次"顺手带出去"的机会 -->
+    <resultMap id="DocumentVOMap" type="com.qidianit.rag.ingest.vo.DocumentVO">
+        <id column="id" property="id"/>
+        <result column="kb_id" property="kbId"/>
+        <result column="kb_name" property="kbName"/>
+        <result column="doc_name" property="docName"/>
+        <result column="doc_type" property="docType"/>
+        <result column="file_size" property="fileSize"/>
+        <result column="file_md5" property="fileMd5"/>
+        <result column="page_count" property="pageCount"/>
+        <result column="status" property="status"/>
+        <result column="chunk_count" property="chunkCount"/>
+        <result column="error_msg" property="errorMsg"/>
+        <result column="source_type" property="sourceType"/>
+        <result column="source_url" property="sourceUrl"/>
+        <result column="create_by" property="createBy"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_time" property="updateTime"/>
+    </resultMap>
+
+    <sql id="voColumns">
+        d.id, d.kb_id, k.kb_name, d.doc_name, d.doc_type, d.file_size, d.file_md5,
+        d.page_count, d.status, d.chunk_count, d.error_msg, d.source_type, d.source_url,
+        d.create_by, d.create_time, d.update_time
+    </sql>
+
+    <!-- 列表与 count 由分页插件共用这段 where，条件必须一模一样，
+         否则会出现"总数说有 10 条，翻到第 2 页是空的" -->
+    <sql id="pageWhere">
+        where d.deleted = 0
+          and d.kb_id = #{kbId}
+        <if test="docName != null and docName != ''">
+            and d.doc_name ilike concat('%', #{docName}, '%')
+        </if>
+        <if test="status != null">
+            and d.status = #{status}
+        </if>
+    </sql>
+
+    <!-- ================= 管理侧只读 ================= -->
+
+    <!-- 不写 limit / offset：分页插件事先生成好 count 语句，再按 PostgreSQL 方言
+         给这条 select 补 limit。自己再写一遍会变成 limit ? offset ? 嵌套，翻页错位。
+         order by 必须带 id：只按 create_time 排，同一秒入库的两条文档顺序不定，
+         第 1 页和第 2 页可能重复或漏掉同一条 -->
+    <select id="selectVoPage" resultMap="DocumentVOMap">
+        select <include refid="voColumns"/>
+        from kb_document d
+        left join kb_knowledge k on k.id = d.kb_id and k.deleted = 0
+        <include refid="pageWhere"/>
+        order by d.create_time desc, d.id desc
+    </select>
+
+    <!-- k.deleted 放在 on 里而不是 where 里：库被逻辑删除后知识库名称为空，
+         但文档本身还能查到。放进 where 会把文档一起过滤掉，
+         用户看到的是 404 而不是"库已删除"这个事实 -->
+    <select id="selectVoById" resultMap="DocumentVOMap">
+        select <include refid="voColumns"/>
+        from kb_document d
+        left join kb_knowledge k on k.id = d.kb_id and k.deleted = 0
+        where d.id = #{id} and d.deleted = 0
+    </select>
+
+    <!-- ================= 上传侧 ================= -->
+
+    <!-- 秒传判定。走 idx_doc_md5 (kb_id, file_md5) 这个联合索引。
+         limit 1 不是分页：表上没有 (kb_id, file_md5) 唯一约束，
+         并发上传同一文件理论上会留下多行，不限制条数这里会抛 TooManyResultsException。
+         取 id 最大的一条，保证多次调用返回结果稳定 -->
+    <select id="getByMd5" resultMap="DocumentVOMap">
+        select <include refid="voColumns"/>
+        from kb_document d
+        left join kb_knowledge k on k.id = d.kb_id and k.deleted = 0
+        where d.kb_id = #{kbId}
+          and d.file_md5 = #{fileMd5}
+          and d.deleted = 0
+        order by d.id desc
+        limit 1
+    </select>
+
+    <!-- keyColumn 必须写：PostgreSQL 驱动返回的 generated keys 是整行，
+         不告诉 MyBatis 取哪一列，回填到实体 id 的会是空值 -->
+    <insert id="insertDoc" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        insert into kb_document
+            (kb_id, doc_name, doc_type, file_path, file_size, file_md5,
+             page_count, status, chunk_count, error_msg, source_type, source_url,
+             deleted, create_by, create_time, update_by, update_time)
+        values
+            (#{kbId}, #{docName}, #{docType}, #{filePath}, #{fileSize}, #{fileMd5},
+             #{pageCount}, #{status}, #{chunkCount}, #{errorMsg}, #{sourceType}, #{sourceUrl},
+             0, #{createBy}, CURRENT_TIMESTAMP, #{updateBy}, CURRENT_TIMESTAMP)
+    </insert>
+
+    <!-- ================= 采集侧写入 ================= -->
+
+    <select id="countBySource" resultType="long">
+        select count(*)
+        from kb_document
+        where kb_id = #{kbId}
+          and source_url = #{sourceUrl}
+          and deleted = 0
+    </select>
+
+    <update id="incrementDocCount">
+        update kb_knowledge
+        set doc_count = doc_count + 1,
+            update_time = CURRENT_TIMESTAMP
+        where id = #{kbId}
+    </update>
+
+    <!-- ================= 索引管线：实体查询与状态推进 ================= -->
+
+    <!-- 实体映射用显式 resultMap 而不是靠驼峰自动转换：
+         管线要靠 file_path 去 MinIO 取文件，这个字段一旦映射丢了，
+         报错会是"文档缺少存储路径"，离真正的原因（映射漏了）很远 -->
+    <resultMap id="KbDocumentMap" type="com.qidianit.rag.ingest.entity.KbDocument">
+        <id column="id" property="id"/>
+        <result column="kb_id" property="kbId"/>
+        <result column="doc_name" property="docName"/>
+        <result column="doc_type" property="docType"/>
+        <result column="file_path" property="filePath"/>
+        <result column="file_size" property="fileSize"/>
+        <result column="file_md5" property="fileMd5"/>
+        <result column="page_count" property="pageCount"/>
+        <result column="status" property="status"/>
+        <result column="chunk_count" property="chunkCount"/>
+        <result column="error_msg" property="errorMsg"/>
+        <result column="source_type" property="sourceType"/>
+        <result column="source_url" property="sourceUrl"/>
+        <result column="deleted" property="deleted"/>
+        <result column="create_by" property="createBy"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_by" property="updateBy"/>
+        <result column="update_time" property="updateTime"/>
+    </resultMap>
+
+    <!-- 进度映射：只映射四个字段，statusName / progress 在 Java 里按枚举算，
+         不写进 SQL 的 case when——状态机的语义改一次，不该动 SQL -->
+    <resultMap id="DocProgressMap" type="com.qidianit.rag.ingest.vo.DocProgressVO">
+        <id column="id" property="id"/>
+        <result column="status" property="status"/>
+        <result column="chunk_count" property="chunkCount"/>
+        <result column="error_msg" property="errorMsg"/>
+    </resultMap>
+
+    <!-- 管线入口：要 file_path，所以不能复用 VO 的列清单 -->
+    <select id="getEntityById" resultMap="KbDocumentMap">
+        select id, kb_id, doc_name, doc_type, file_path, file_size, file_md5,
+               page_count, status, chunk_count, error_msg, source_type, source_url,
+               deleted, create_by, create_time, update_by, update_time
+        from kb_document
+        where id = #{id}
+          and deleted = 0
+    </select>
+
+    <select id="listProgressByIds" resultMap="DocProgressMap">
+        select d.id, d.status, d.chunk_count, d.error_msg
+        from kb_document d
+        where d.deleted = 0
+          and d.id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
+    <!-- 条件更新即乐观锁。error_msg 显式写 jdbcType=VARCHAR：
+         传 null 时 MyBatis 推不出类型，PG 驱动会报"无法推断 SQL 类型" -->
+    <update id="updateStatus">
+        update kb_document
+        set status = #{toStatus},
+            error_msg = #{errorMsg,jdbcType=VARCHAR},
+            update_time = CURRENT_TIMESTAMP
+        where id = #{id}
+          and deleted = 0
+          and status = #{fromStatus}
+    </update>
+
+    <update id="markCompleted">
+        update kb_document
+        set status = 4,
+            chunk_count = #{chunkCount},
+            error_msg = null,
+            update_time = CURRENT_TIMESTAMP
+        where id = #{id}
+          and deleted = 0
+          and status = #{fromStatus}
+    </update>
+
+    <!-- 只覆盖未终结状态（0/1/2/3）：已完成不能被迟到的失败回调改坏，失败也不重复覆盖原因 -->
+    <update id="markFailed">
+        update kb_document
+        set status = 5,
+            error_msg = #{errorMsg,jdbcType=VARCHAR},
+            update_time = CURRENT_TIMESTAMP
+        where id = #{id}
+          and deleted = 0
+          and status in (0, 1, 2, 3)
+    </update>
+
+    <update id="resetForRetry">
+        update kb_document
+        set status = 0,
+            error_msg = null,
+            chunk_count = 0,
+            update_time = CURRENT_TIMESTAMP
+        where id = #{id}
+          and deleted = 0
+          and status = 5
+    </update>
+
+</mapper>

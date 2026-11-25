@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<!--
+============================================================================
+会话 Mapper（chat_session，MySQL 主库）
+============================================================================
+namespace 必须等于接口全限定名。
+
+这里所有 where 都带 user_id：越权不是"记得在 Service 里判断"能守住的，
+把归属写进 SQL，改别人的会话 ID 也只会查到 0 行。
+============================================================================
+-->
+<mapper namespace="com.qidianit.rag.ai.mapper.ChatSessionMapper">
+
+    <resultMap id="SessionMap" type="com.qidianit.rag.ai.entity.ChatSession">
+        <id column="id" property="id"/>
+        <result column="session_id" property="sessionId"/>
+        <result column="user_id" property="userId"/>
+        <result column="title" property="title"/>
+        <result column="model_id" property="modelId"/>
+        <result column="message_count" property="messageCount"/>
+        <result column="last_message_time" property="lastMessageTime"/>
+        <result column="deleted" property="deleted"/>
+        <result column="create_by" property="createBy"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_by" property="updateBy"/>
+        <result column="update_time" property="updateTime"/>
+    </resultMap>
+
+    <select id="getBySessionIdAndUser" resultMap="SessionMap">
+        select id, session_id, user_id, title, model_id, message_count,
+               last_message_time, deleted, create_by, create_time, update_by, update_time
+        from chat_session
+        where session_id = #{sessionId}
+          and user_id = #{userId}
+          and deleted = 0
+    </select>
+
+    <!--
+      列表按 last_message_time 倒序；空会话该列为 NULL，MySQL 里 NULL 在 DESC 中
+      会沉到最底，超过 limit 后"凭空消失"——所以用 coalesce 兜底到 create_time，
+      保证新会话永远排最前。两列一起排是刻意的：只有一个排序键时，同一秒创建的
+      会话顺序会随机跳动，用户会看到侧栏"自己换位置"。
+    -->
+    <select id="listByUserId" resultMap="SessionMap">
+        select id, session_id, user_id, title, model_id, message_count,
+               last_message_time, deleted, create_by, create_time, update_by, update_time
+        from chat_session
+        where user_id = #{userId}
+          and deleted = 0
+        order by coalesce(last_message_time, create_time) desc, id desc
+        limit #{limit}
+    </select>
+
+    <!--
+      create_time 不写，交给列默认值 CURRENT_TIMESTAMP；
+      last_message_time 初始为 null——空会话不该在列表里显示"刚刚说过话"。
+    -->
+    <insert id="saveSession" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        insert into chat_session
+            (session_id, user_id, title, model_id, message_count, deleted, create_by)
+        values
+            (#{sessionId}, #{userId}, #{title}, #{modelId}, 0, 0, #{createBy})
+    </insert>
+
+    <update id="updateAfterMessage">
+        update chat_session
+        set message_count = message_count + 2,
+            last_message_time = #{lastMessageTime},
+            update_time = now()
+            <if test="title != null and title != ''">
+                , title = #{title}
+            </if>
+        where session_id = #{sessionId}
+          and user_id = #{userId}
+          and deleted = 0
+    </update>
+
+    <!-- 逻辑删除：消息记录保留，历史可追溯；列表和详情都带 deleted = 0 过滤 -->
+    <update id="removeBySessionIdAndUser">
+        update chat_session
+        set deleted = 1,
+            update_time = now()
+        where session_id = #{sessionId}
+          and user_id = #{userId}
+          and deleted = 0
+    </update>
+
+</mapper>

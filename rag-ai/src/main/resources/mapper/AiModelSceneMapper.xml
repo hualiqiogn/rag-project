@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.qidianit.rag.ai.mapper.AiModelSceneMapper">
+
+    <!--
+      降级链查询：这是整张表存在的唯一理由。
+      order by ms.sort 之后，调用方拿 list.get(0) 就是主模型，后面的都是备用。
+      过滤条件三个都不能少：
+        m.api_key 非空 —— 没配 Key 调不通，留着只会让降级链在工厂里炸
+        m.status = 0   —— 停用是运营手段，停用的模型不该继续接流量
+        m.deleted = 0  —— 逻辑删除的模型不能被场景继续引用
+    -->
+    <select id="selectEnabledByScene" resultType="com.qidianit.rag.ai.entity.AiModel">
+        select m.id,
+               m.model_name  as modelName,
+               m.model_code  as modelCode,
+               m.provider,
+               m.model_type  as modelType,
+               m.base_url    as baseUrl,
+               m.api_key     as apiKey,
+               m.dimension,
+               m.temperature,
+               m.top_p       as topP,
+               m.max_tokens  as maxTokens
+        from ai_model m
+                 join ai_model_scene ms on m.id = ms.model_id
+        where ms.scene = #{scene}
+          and m.api_key is not null
+          and m.api_key != ''
+          and m.status = 0
+          and m.deleted = 0
+        order by ms.sort, m.id
+    </select>
+
+    <!-- 场景配置页：所有绑定一次查回来，前端按 scene 分组即可 -->
+    <select id="listSceneModels" resultType="com.qidianit.rag.ai.vo.SceneModelVO">
+        select ms.scene,
+               ms.model_id                                          as modelId,
+               m.model_name                                         as modelName,
+               m.model_code                                         as modelCode,
+               m.provider,
+               ms.sort,
+               (m.api_key is not null and m.api_key != '')          as hasKey
+        from ai_model_scene ms
+                 join ai_model m on m.id = ms.model_id and m.deleted = 0
+        order by ms.scene, ms.sort, m.id
+    </select>
+
+    <!--
+      候选模型：同类型、启用、有 Key、且还没绑到当前场景。
+      用 not exists 而不是 left join ... is null：数据量小的时候两者等价，
+      但 not exists 的语义更直白——"不存在这条绑定关系"。
+    -->
+    <select id="listCandidates" resultType="com.qidianit.rag.ai.vo.ModelOptionVO">
+        select m.id,
+               m.model_name                              as modelName,
+               m.model_code                              as modelCode,
+               m.provider,
+               m.model_type                              as modelType,
+               (m.api_key is not null and m.api_key != '') as hasKey
+        from ai_model m
+        where m.deleted = 0
+          and m.status = 0
+          and m.model_type = #{modelType}
+          and not exists (select 1
+                          from ai_model_scene ms
+                          where ms.scene = #{scene}
+                            and ms.model_id = m.id)
+        order by m.sort, m.id
+    </select>
+
+    <select id="countBySceneAndModel" resultType="int">
+        select count(1)
+        from ai_model_scene
+        where scene = #{scene}
+          and model_id = #{modelId}
+    </select>
+
+    <select id="countByModel" resultType="int">
+        select count(1)
+        from ai_model_scene
+        where model_id = #{modelId}
+    </select>
+
+    <!-- 场景内没有绑定时 max() 返回 null，Java 侧按 0 处理 -->
+    <select id="getMaxSort" resultType="java.lang.Integer">
+        select max(sort)
+        from ai_model_scene
+        where scene = #{scene}
+    </select>
+
+    <insert id="saveBinding">
+        insert into ai_model_scene (scene, model_id, sort)
+        values (#{scene}, #{modelId}, #{sort})
+    </insert>
+
+    <delete id="removeBinding">
+        delete
+        from ai_model_scene
+        where scene = #{scene}
+          and model_id = #{modelId}
+    </delete>
+
+    <update id="updateBindingSort">
+        update ai_model_scene
+        set sort = #{sort}
+        where scene = #{scene}
+          and model_id = #{modelId}
+    </update>
+
+</mapper>

@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.qidianit.rag.ai.mapper.AiModelMapper">
+
+    <!--
+      实体映射。
+      显式列出来而不是靠驼峰自动映射：这张表列多、以后还要加列，
+      显式写清楚"哪个列进哪个属性"，加列时改一处即可，不会出现
+      "新增了列但实体没接住"这种静默丢数据。
+    -->
+    <resultMap id="ModelMap" type="com.qidianit.rag.ai.entity.AiModel">
+        <id column="id" property="id"/>
+        <result column="model_name" property="modelName"/>
+        <result column="model_code" property="modelCode"/>
+        <result column="provider" property="provider"/>
+        <result column="model_type" property="modelType"/>
+        <result column="base_url" property="baseUrl"/>
+        <result column="api_key" property="apiKey"/>
+        <result column="dimension" property="dimension"/>
+        <result column="temperature" property="temperature"/>
+        <result column="top_p" property="topP"/>
+        <result column="max_tokens" property="maxTokens"/>
+        <result column="is_default" property="isDefault"/>
+        <result column="status" property="status"/>
+        <result column="sort" property="sort"/>
+        <result column="remark" property="remark"/>
+        <result column="deleted" property="deleted"/>
+        <result column="create_by" property="createBy"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_by" property="updateBy"/>
+        <result column="update_time" property="updateTime"/>
+    </resultMap>
+
+    <!-- 列表 / 详情共用的列；不写 select *，加列时不会把不该给前端的字段带出去 -->
+    <sql id="ModelColumns">
+        id, model_name, model_code, provider, model_type, base_url, api_key,
+        dimension, temperature, top_p, max_tokens, is_default, status, sort,
+        remark, deleted, create_by, create_time, update_by, update_time
+    </sql>
+
+    <select id="selectEntityPage" resultMap="ModelMap">
+        select
+        <include refid="ModelColumns"/>
+        from ai_model
+        where deleted = 0
+        <if test="modelType != null">
+            and model_type = #{modelType}
+        </if>
+        <if test="keyword != null and keyword != ''">
+            and (model_name like concat('%', #{keyword}, '%')
+                 or model_code like concat('%', #{keyword}, '%'))
+        </if>
+        order by model_type, sort, id
+    </select>
+
+    <select id="getById" resultMap="ModelMap">
+        select
+        <include refid="ModelColumns"/>
+        from ai_model
+        where id = #{id}
+          and deleted = 0
+    </select>
+
+    <select id="getByCode" resultMap="ModelMap">
+        select
+        <include refid="ModelColumns"/>
+        from ai_model
+        where provider = #{provider}
+          and model_code = #{modelCode}
+          and model_type = #{modelType}
+          and deleted = 0
+        <if test="excludeId != null">
+            and id != #{excludeId}
+        </if>
+        limit 1
+    </select>
+
+    <!--
+      下拉项：只取 4 个字段，不查 api_key 明文（也没明文可查）。
+      has_key 由 SQL 直接算出来：Key 是密文，判"有没有"不需要解密。
+    -->
+    <select id="listOptions" resultType="com.qidianit.rag.ai.vo.ModelOptionVO">
+        select id,
+               model_name as modelName,
+               model_code as modelCode,
+               provider,
+               model_type as modelType,
+               (api_key is not null and api_key != '') as hasKey
+        from ai_model
+        where deleted = 0
+          and status = 0
+        <if test="modelType != null">
+            and model_type = #{modelType}
+        </if>
+        order by model_type, sort, id
+    </select>
+
+    <!--
+      "先清后置"的第一半。
+      为什么要更新整批：is_default 的口径是"同类型内只能有一个 1"，
+      没有数据库约束能表达这个语义，只能由应用保证。任何"直接置 1"的写法
+      都会留下两个默认，而两个默认不会报错，只会在路由时随机挑一个。
+    -->
+    <update id="clearDefault">
+        update ai_model
+        set is_default = 0
+        where model_type = #{modelType}
+          and deleted = 0
+          and is_default = 1
+    </update>
+
+    <update id="markDefault">
+        update ai_model
+        set is_default = 1
+        where id = #{id}
+          and deleted = 0
+    </update>
+
+    <!-- 逻辑删除：不动 api_key。真删是 DBA 的事，业务侧只做可见性收口 -->
+    <update id="removeById">
+        update ai_model
+        set deleted = 1,
+            update_by = #{updateBy},
+            update_time = now()
+        where id = #{id}
+          and deleted = 0
+    </update>
+
+</mapper>
