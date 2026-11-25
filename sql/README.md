@@ -20,7 +20,7 @@ docker exec -i rag-mysql mysql -uroot -p123456 --default-character-set=utf8mb4 <
 docker exec -i rag-mysql mysql -uroot -p123456 --default-character-set=utf8mb4 < sql/30_ai_schema.sql
 docker exec -i rag-mysql mysql -uroot -p123456 --default-character-set=utf8mb4 < sql/50_seed_auth.sql
 docker exec -i rag-mysql mysql -uroot -p123456 --default-character-set=utf8mb4 < sql/51_seed_ai.sql
-# 存量库按序号补跑增量：60 / 61 / 71 / 72 / 73 / 74（全新库 99 已包含）
+# 存量库按序号补跑 60 之后的全部增量（60 → 81；全新库 99 已包含）
 ```
 
 > **增量脚本**（都可重入，`WHERE NOT EXISTS` / `IF NOT EXISTS`）：
@@ -31,6 +31,10 @@ docker exec -i rag-mysql mysql -uroot -p123456 --default-character-set=utf8mb4 <
 >   菜单加「数据字典」（3010，挂后台管理下）+ 公告管理补 4 个按钮权限点；含字典种子与 2 条演示公告
 > - `73_add_crawl_menu.sql`：采集管理补 3 个按钮权限点（`crawl:task:edit` / `crawl:task:remove` / `crawl:log:list`）+ ADMIN 授权
 > - `74_cleanup_and_quota.sql`：删除阶段 0 遗留的 `rag_biz` 库（公告/字典已并入 auth）+ 新建 `ai_quota` 配额表并给存量用户初始化
+> - `81_reorg_menu.sql`：**按功能域重组后台菜单树**（6 个后台目录：系统管理 / 模型管理 / 知识库 /
+>   会话管理 / 数据采集 / 统计分析）；新增强调部门管理、日志管理、场景管理、分块管理、会话管理、
+>   消息管理、数据抓取、模型/会话/场景统计共 10 个页面菜单；老目录 2000 停用；普通用户只保留前台。
+>   **跑完必须重新登录**——菜单与权限点在登录时写进 JWT 快照
 >
 > 全新环境**推荐直接跑 99**；分脚本跑则 50 之后必须按序补跑以上增量——
 > 菜单权限和字典/公告表都在增量里，50 号只保证"最小可登录"。

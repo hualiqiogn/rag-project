@@ -41,43 +41,21 @@ const routes = [
         meta: { title: 'AI 助手', perm: 'ai:chat' }
       },
       // ===== 后台（管理端）=====
+      //
+      // 【路由与菜单的关系】侧边栏由后端 sys_menu 下发（rag_auth），
+      // 这里只是"菜单能点开的地址都在哪"的登记处。两者必须同名同路径——
+      // 菜单有、路由没有 = 点了 404；路由有、菜单没有 = 页面进不去（只能手输地址）。
+      //
+      // 【顺序与分组】下面的分组顺序 = sql/81_reorg_menu.sql 里的 sort，
+      // 一眼能对上：系统管理 → 模型管理 → 知识库 → 会话管理 → 数据采集 → 统计分析。
+
+      // ---- 系统管理 ----
       {
-        path: 'admin/dashboard',
-        name: 'Dashboard',
-        component: () => import('../views/admin/DashboardView.vue'),
-        meta: { title: '统计大屏', perm: 'sys:dashboard', admin: true }
-      },
-      {
-        // 大模型管理：tab 内切换「大模型管理 / 场景配置」。
-        // 场景配置没有单独的路由与菜单：它是模型管理的第二个视角，
-        // 分两个菜单只会让用户在两页之间来回跳。
-        path: 'admin/model',
-        name: 'ModelManage',
-        component: () => import('../views/admin/ModelManageView.vue'),
-        meta: { title: '大模型管理', perm: 'ai:model:list', admin: true }
-      },
-      {
-        // 知识库管理：知识库 CRUD（文档、分块在后续阶段接入）
-        path: 'admin/kb',
-        name: 'KbManage',
-        component: () => import('../views/admin/KbManageView.vue'),
-        meta: { title: '知识库管理', perm: 'kb:doc:list', admin: true }
-      },
-      {
-        // 文档管理：某个知识库下的文档只读列表。
-        // 库标识走 query（?kbId=1）而不是 path 动态段：动态段会让菜单高亮和
-        // 面包屑失效（它们按 route.path 精确匹配），而 query 变化不影响 path。
-        path: 'admin/kb/doc',
-        name: 'KbDocManage',
-        component: () => import('../views/admin/DocManageView.vue'),
-        meta: { title: '文档管理', perm: 'kb:doc:list', admin: true }
-      },
-      {
-        // 采集管理：任务配置 + 立即执行 + 执行日志，服务是 rag-ingest(8084)
-        path: 'admin/crawl',
-        name: 'CrawlManage',
-        component: () => import('../views/admin/CrawlManageView.vue'),
-        meta: { title: '采集管理', perm: 'crawl:task:list', admin: true }
+        // 部门管理：后端 sys_dept 已有表与接口，页面待补
+        path: 'admin/dept',
+        name: 'DeptManage',
+        component: () => import('../views/admin/PlaceholderView.vue'),
+        meta: { title: '部门管理', perm: 'sys:dept:list', admin: true }
       },
       {
         path: 'admin/user',
@@ -98,12 +76,6 @@ const routes = [
         meta: { title: '菜单管理', perm: 'sys:menu:list', admin: true }
       },
       {
-        path: 'admin/notice',
-        name: 'NoticeManage',
-        component: () => import('../views/admin/NoticeManageView.vue'),
-        meta: { title: '公告管理', perm: 'sys:notice:list', admin: true }
-      },
-      {
         // 数据字典：左侧字典类型 + 右侧字典项，一个页面管两张表
         path: 'admin/dict',
         name: 'DictManage',
@@ -111,10 +83,121 @@ const routes = [
         meta: { title: '数据字典', perm: 'sys:dict:list', admin: true }
       },
       {
-        path: 'admin/system',
-        name: 'SystemManage',
+        path: 'admin/notice',
+        name: 'NoticeManage',
+        component: () => import('../views/admin/NoticeManageView.vue'),
+        meta: { title: '公告管理', perm: 'sys:notice:list', admin: true }
+      },
+      {
+        // 日志管理：sys_login_log（登录/登出）+ sys_oper_log（后台操作），页面待补
+        path: 'admin/log',
+        name: 'LogManage',
         component: () => import('../views/admin/PlaceholderView.vue'),
-        meta: { title: '系统管理', perm: 'sys:manage', admin: true }
+        meta: { title: '日志管理', perm: 'sys:log:list', admin: true }
+      },
+
+      // ---- 模型管理 ----
+      {
+        // 大模型管理：tab 内切换「大模型管理 / 场景配置」。
+        // 场景配置同时有独立菜单入口（/admin/model/scene），两边不冲突：
+        // 这里能直接改，那边是给"以后拆成独立页面"留的位置。
+        path: 'admin/model',
+        name: 'ModelManage',
+        component: () => import('../views/admin/ModelManageView.vue'),
+        meta: { title: '大模型管理', perm: 'ai:model:list', admin: true }
+      },
+      {
+        // 场景管理：当前功能在大模型管理页的第二个 tab 里，本页先占位
+        path: 'admin/model/scene',
+        name: 'SceneManage',
+        component: () => import('../views/admin/PlaceholderView.vue'),
+        meta: { title: '场景管理', perm: 'ai:scene:edit', admin: true }
+      },
+
+      // ---- 知识库 ----
+      {
+        // 知识库管理：知识库 CRUD（文档、分块在后续阶段接入）
+        path: 'admin/kb',
+        name: 'KbManage',
+        component: () => import('../views/admin/KbManageView.vue'),
+        meta: { title: '知识库管理', perm: 'kb:doc:list', admin: true }
+      },
+      {
+        // 文档管理：某个知识库下的文档只读列表。
+        // 库标识走 query（?kbId=1）而不是 path 动态段：动态段会让菜单高亮和
+        // 面包屑失效（它们按 route.path 精确匹配），而 query 变化不影响 path。
+        path: 'admin/kb/doc',
+        name: 'KbDocManage',
+        component: () => import('../views/admin/DocManageView.vue'),
+        meta: { title: '文档管理', perm: 'kb:doc:list', admin: true }
+      },
+      {
+        // 分块管理：入库管线产物 kb_chunk 的查看/检索自测，页面待补
+        path: 'admin/kb/chunk',
+        name: 'KbChunkManage',
+        component: () => import('../views/admin/PlaceholderView.vue'),
+        meta: { title: '分块管理', perm: 'kb:chunk:list', admin: true }
+      },
+
+      // ---- 会话管理 ----
+      {
+        // 会话管理：chat_session 列表（跨用户视角），页面待补
+        path: 'admin/session',
+        name: 'SessionManage',
+        component: () => import('../views/admin/PlaceholderView.vue'),
+        meta: { title: '会话管理', perm: 'chat:session:list', admin: true }
+      },
+      {
+        // 消息管理：chat_message 明细（意图/改写句/token/审核状态/反馈），页面待补
+        path: 'admin/session/message',
+        name: 'MessageManage',
+        component: () => import('../views/admin/PlaceholderView.vue'),
+        meta: { title: '消息管理', perm: 'chat:message:list', admin: true }
+      },
+
+      // ---- 数据采集 ----
+      {
+        // 数据抓取：抓取结果的落地视图，采集器实现在 rag-ingest（8084）
+        path: 'admin/crawl/fetch',
+        name: 'CrawlFetch',
+        component: () => import('../views/admin/PlaceholderView.vue'),
+        meta: { title: '数据抓取', perm: 'crawl:fetch:list', admin: true }
+      },
+      {
+        // 任务管理：任务配置 + 立即执行 + 执行日志（原菜单名「采集管理」）
+        path: 'admin/crawl',
+        name: 'CrawlManage',
+        component: () => import('../views/admin/CrawlManageView.vue'),
+        meta: { title: '任务管理', perm: 'crawl:task:list', admin: true }
+      },
+
+      // ---- 统计分析 ----
+      {
+        path: 'admin/dashboard',
+        name: 'Dashboard',
+        component: () => import('../views/admin/DashboardView.vue'),
+        meta: { title: '统计大屏', perm: 'sys:dashboard', admin: true }
+      },
+      {
+        // 模型统计：按模型维度的调用量/耗时/token/失败率，页面待补
+        path: 'admin/stats/model',
+        name: 'ModelStats',
+        component: () => import('../views/admin/PlaceholderView.vue'),
+        meta: { title: '模型统计', perm: 'stats:model:list', admin: true }
+      },
+      {
+        // 会话统计：提问数、会话数、平均轮次、活跃用户，页面待补
+        path: 'admin/stats/session',
+        name: 'SessionStats',
+        component: () => import('../views/admin/PlaceholderView.vue'),
+        meta: { title: '会话统计', perm: 'stats:session:list', admin: true }
+      },
+      {
+        // 场景统计：按场景（CHAT / RERANK / AUDIT）的调用占比与成本，页面待补
+        path: 'admin/stats/scene',
+        name: 'SceneStats',
+        component: () => import('../views/admin/PlaceholderView.vue'),
+        meta: { title: '场景统计', perm: 'stats:scene:list', admin: true }
       }
     ]
   },

@@ -1279,3 +1279,113 @@ WHERE u.`deleted` = 0
 -- 验证：
 --   SHOW DATABASES LIKE 'rag_biz';          -- 应无结果
 --   SELECT user_id, daily_limit FROM ai_quota; -- 条数 = sys_user 未删除用户数
+
+-- ============================================================================
+-- 81_reorg_menu.sql —— 按功能域重组后台菜单树（与 sql/81_reorg_menu.sql 保持同步）
+--
+-- 早期菜单是「一个平铺目录 2000 + 9 个同级页面」，那是按开发顺序长出来的。
+-- 本次重组为 7 个根（前台服务 + 6 个后台目录）、两层结构：
+--   系统管理 / 模型管理 / 知识库 / 会话管理 / 数据采集 / 统计分析
+--
+-- 三条原则：
+--   1. 老菜单 UPDATE 改造不 DELETE 重建——sys_role_menu 引用 id，重建会丢授权；
+--   2. 一级目录 path 只是 el-sub-menu 的 index，不参与路由，可取自"域根"；
+--   3. F 类权限点可以升级为 C 类页面（200704 日志管理、200205 场景管理），
+--      perms 不变，已登录用户的权限判断不用改。
+-- ============================================================================
+USE `rag_auth`;
+
+-- 1. 停用老目录（status 会被 selectByUserId 过滤，数据保留便于回退）
+UPDATE `sys_menu`
+SET `status` = 1, `menu_name` = '后台管理（已重组，停用）'
+WHERE `id` = 2000;
+
+-- 2. 一级目录（2007 由 C 类占位页升级为 M 类目录）
+INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `path`, `perms`, `icon`, `sort`, `visible`, `status`, `create_by`, `create_time`)
+VALUES (2007, 0, '系统管理', 'M', '/admin/system', 'sys:manage', 'Tools', 1, 0, 0, 1, NOW()),
+       (3100, 0, '模型管理', 'M', '/admin/ai', NULL, 'Cpu', 2, 0, 0, 1, NOW()),
+       (3200, 0, '知识库', 'M', '/admin/knowledge', NULL, 'Collection', 3, 0, 0, 1, NOW()),
+       (3300, 0, '会话管理', 'M', '/admin/chat', NULL, 'ChatDotRound', 4, 0, 0, 1, NOW()),
+       (3400, 0, '数据采集', 'M', '/admin/collect', NULL, 'Download', 5, 0, 0, 1, NOW()),
+       (3500, 0, '统计分析', 'M', '/admin/stats', NULL, 'DataLine', 6, 0, 0, 1, NOW())
+ON DUPLICATE KEY UPDATE `parent_id` = VALUES(`parent_id`), `menu_name` = VALUES(`menu_name`),
+                        `menu_type` = VALUES(`menu_type`), `path` = VALUES(`path`),
+                        `perms` = VALUES(`perms`), `icon` = VALUES(`icon`), `sort` = VALUES(`sort`),
+                        `visible` = VALUES(`visible`), `status` = VALUES(`status`), `deleted` = 0;
+
+-- 3. 系统管理（7 个页面；2010 部门管理新增，200704 操作日志 F → 日志管理 C）
+INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `path`, `perms`, `icon`, `sort`, `visible`, `status`, `create_by`, `create_time`)
+VALUES (2010, 2007, '部门管理', 'C', '/admin/dept', 'sys:dept:list', 'OfficeBuilding', 1, 0, 0, 1, NOW()),
+       (2005, 2007, '用户管理', 'C', '/admin/user', 'sys:user:list', 'User', 2, 0, 0, 1, NOW()),
+       (2008, 2007, '角色管理', 'C', '/admin/role', 'sys:role:list', 'UserFilled', 3, 0, 0, 1, NOW()),
+       (2009, 2007, '菜单管理', 'C', '/admin/menu', 'sys:menu:list', 'Menu', 4, 0, 0, 1, NOW()),
+       (3010, 2007, '数据字典', 'C', '/admin/dict', 'sys:dict:list', 'Notebook', 5, 0, 0, 1, NOW()),
+       (2006, 2007, '公告管理', 'C', '/admin/notice', 'sys:notice:list', 'Bell', 6, 0, 0, 1, NOW()),
+       (200704, 2007, '日志管理', 'C', '/admin/log', 'sys:log:list', 'Tickets', 7, 0, 0, 1, NOW())
+ON DUPLICATE KEY UPDATE `parent_id` = VALUES(`parent_id`), `menu_name` = VALUES(`menu_name`),
+                        `menu_type` = VALUES(`menu_type`), `path` = VALUES(`path`),
+                        `perms` = VALUES(`perms`), `icon` = VALUES(`icon`), `sort` = VALUES(`sort`),
+                        `visible` = VALUES(`visible`), `status` = VALUES(`status`), `deleted` = 0;
+
+-- 4. 模型管理（200205 场景配置 F → 场景管理 C）
+INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `path`, `perms`, `icon`, `sort`, `visible`, `status`, `create_by`, `create_time`)
+VALUES (2002, 3100, '大模型管理', 'C', '/admin/model', 'ai:model:list', 'Cpu', 1, 0, 0, 1, NOW()),
+       (200205, 3100, '场景管理', 'C', '/admin/model/scene', 'ai:scene:edit', 'SetUp', 2, 0, 0, 1, NOW())
+ON DUPLICATE KEY UPDATE `parent_id` = VALUES(`parent_id`), `menu_name` = VALUES(`menu_name`),
+                        `menu_type` = VALUES(`menu_type`), `path` = VALUES(`path`),
+                        `perms` = VALUES(`perms`), `icon` = VALUES(`icon`), `sort` = VALUES(`sort`),
+                        `visible` = VALUES(`visible`), `status` = VALUES(`status`), `deleted` = 0;
+
+-- 5. 知识库（3210 文档管理 perms 留空：与 2003 共用 kb:doc:list，避免 perms 重复）
+INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `path`, `perms`, `icon`, `sort`, `visible`, `status`, `create_by`, `create_time`)
+VALUES (2003, 3200, '知识库管理', 'C', '/admin/kb', 'kb:doc:list', 'Collection', 1, 0, 0, 1, NOW()),
+       (3210, 3200, '文档管理', 'C', '/admin/kb/doc', NULL, 'Document', 2, 0, 0, 1, NOW()),
+       (3220, 3200, '分块管理', 'C', '/admin/kb/chunk', 'kb:chunk:list', 'Grid', 3, 0, 0, 1, NOW())
+ON DUPLICATE KEY UPDATE `parent_id` = VALUES(`parent_id`), `menu_name` = VALUES(`menu_name`),
+                        `menu_type` = VALUES(`menu_type`), `path` = VALUES(`path`),
+                        `perms` = VALUES(`perms`), `icon` = VALUES(`icon`), `sort` = VALUES(`sort`),
+                        `visible` = VALUES(`visible`), `status` = VALUES(`status`), `deleted` = 0;
+
+-- 6. 会话管理
+INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `path`, `perms`, `icon`, `sort`, `visible`, `status`, `create_by`, `create_time`)
+VALUES (3310, 3300, '会话管理', 'C', '/admin/session', 'chat:session:list', 'ChatLineSquare', 1, 0, 0, 1, NOW()),
+       (3320, 3300, '消息管理', 'C', '/admin/session/message', 'chat:message:list', 'Message', 2, 0, 0, 1, NOW())
+ON DUPLICATE KEY UPDATE `parent_id` = VALUES(`parent_id`), `menu_name` = VALUES(`menu_name`),
+                        `menu_type` = VALUES(`menu_type`), `path` = VALUES(`path`),
+                        `perms` = VALUES(`perms`), `icon` = VALUES(`icon`), `sort` = VALUES(`sort`),
+                        `visible` = VALUES(`visible`), `status` = VALUES(`status`), `deleted` = 0;
+
+-- 7. 数据采集（2004 改名任务管理）
+INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `path`, `perms`, `icon`, `sort`, `visible`, `status`, `create_by`, `create_time`)
+VALUES (3410, 3400, '数据抓取', 'C', '/admin/crawl/fetch', 'crawl:fetch:list', 'Aim', 1, 0, 0, 1, NOW()),
+       (2004, 3400, '任务管理', 'C', '/admin/crawl', 'crawl:task:list', 'Download', 2, 0, 0, 1, NOW())
+ON DUPLICATE KEY UPDATE `parent_id` = VALUES(`parent_id`), `menu_name` = VALUES(`menu_name`),
+                        `menu_type` = VALUES(`menu_type`), `path` = VALUES(`path`),
+                        `perms` = VALUES(`perms`), `icon` = VALUES(`icon`), `sort` = VALUES(`sort`),
+                        `visible` = VALUES(`visible`), `status` = VALUES(`status`), `deleted` = 0;
+
+-- 8. 统计分析
+INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `path`, `perms`, `icon`, `sort`, `visible`, `status`, `create_by`, `create_time`)
+VALUES (2001, 3500, '统计大屏', 'C', '/admin/dashboard', 'sys:dashboard', 'DataBoard', 1, 0, 0, 1, NOW()),
+       (3510, 3500, '模型统计', 'C', '/admin/stats/model', 'stats:model:list', 'TrendCharts', 2, 0, 0, 1, NOW()),
+       (3520, 3500, '会话统计', 'C', '/admin/stats/session', 'stats:session:list', 'Histogram', 3, 0, 0, 1, NOW()),
+       (3530, 3500, '场景统计', 'C', '/admin/stats/scene', 'stats:scene:list', 'PieChart', 4, 0, 0, 1, NOW())
+ON DUPLICATE KEY UPDATE `parent_id` = VALUES(`parent_id`), `menu_name` = VALUES(`menu_name`),
+                        `menu_type` = VALUES(`menu_type`), `path` = VALUES(`path`),
+                        `perms` = VALUES(`perms`), `icon` = VALUES(`icon`), `sort` = VALUES(`sort`),
+                        `visible` = VALUES(`visible`), `status` = VALUES(`status`), `deleted` = 0;
+
+-- 9. ADMIN 补全新菜单（只补缺的）
+INSERT INTO `sys_role_menu` (`role_id`, `menu_id`)
+SELECT 1, m.`id`
+FROM `sys_menu` m
+WHERE m.`id` IN (2007, 2010, 3100, 3200, 3300, 3400, 3500,
+                 3210, 3220, 3310, 3320, 3410, 3510, 3520, 3530)
+  AND NOT EXISTS (SELECT 1 FROM `sys_role_menu` rm WHERE rm.`role_id` = 1 AND rm.`menu_id` = m.`id`);
+
+-- 10. 普通用户只保留前台：旧授权 (2,2001)(2,2002)(2,2003) 的父目录已改，
+--     不清掉的话 buildMenuTree 会把"父节点不在结果集"的它们升为根节点，
+--     普通用户登录会凭空多出后台菜单，点进去 403。
+DELETE FROM `sys_role_menu`
+WHERE `role_id` = 2
+  AND `menu_id` NOT IN (1000, 1001);
