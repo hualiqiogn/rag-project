@@ -4,6 +4,7 @@ import com.qidianit.rag.ai.enums.SceneTypeEnum;
 import com.qidianit.rag.ai.mapper.StatsMapper;
 import com.qidianit.rag.ai.service.StatsService;
 import com.qidianit.rag.ai.vo.OverviewVO;
+import com.qidianit.rag.ai.vo.NoAnswerVO;
 import com.qidianit.rag.ai.vo.SceneShareVO;
 import com.qidianit.rag.ai.vo.TrendVO;
 import org.springframework.stereotype.Service;
@@ -27,6 +28,9 @@ import java.util.Map;
  */
 @Service
 public class StatsServiceImpl implements StatsService {
+
+    /** 无答案 TOP 的条数上限：清单太长就没人在看了 */
+    private static final int MAX_NO_ANSWER_LIMIT = 50;
 
     private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
@@ -142,6 +146,18 @@ public class StatsServiceImpl implements StatsService {
             item.setPercent(totalTokens == 0 ? 0.0 : (double) tokens / totalTokens);
         }
         return list;
+    }
+
+    /**
+     * 无答案问题 TOP：越界收敛，其余交给 SQL 聚合
+     *
+     * @param limit 条数
+     * @return 按提问次数降序
+     */
+    @Override
+    public List<NoAnswerVO> noAnswerTop(int limit) {
+        int safe = Math.max(1, Math.min(limit, MAX_NO_ANSWER_LIMIT));
+        return statsMapper.listNoAnswerTop(safe);
     }
 
     /**

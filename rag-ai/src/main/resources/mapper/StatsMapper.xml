@@ -61,14 +61,15 @@
           and msg_status = 0
     </select>
 
-    <!-- 无引用回答：召回了 0 块（retrieved_chunks 是 '[]' 或 NULL） -->
+    <!-- 无引用回答：召回了 0 块。retrieved_chunks 是 JSON 列，必须用 json_length 判空——
+      字符串比较 '[]' 对 JSON 值永远为假（JSON 序列化形式与字面量不同），口径会静默归零 -->
     <select id="countNoAnswerAnswers" resultType="long">
         select count(*)
         from chat_message
         where msg_role = 'assistant'
           and intent = 'kb_qa'
           and msg_status = 0
-          and (retrieved_chunks = '[]' or retrieved_chunks is null)
+          and ifnull(json_length(retrieved_chunks), 0) = 0
     </select>
 
     <select id="listTopModels" resultType="com.qidianit.rag.ai.vo.TopModelVO">
@@ -111,6 +112,33 @@
         from ai_call_log
         group by scene
         order by tokens desc
+    </select>
+
+    <!--
+      无答案问题 TOP：assistant 回答里 intent=kb_qa 且召回 0 块的，
+      用相关子查询配回它前面最近的一条 user 提问，按提问原文聚合。
+      澄清（clarify）和闲聊（chitchat）天然召回为空，被 intent 过滤掉——
+      口径里"无答案"只指知识问答查不到，不包括"本来就不该查"。
+    -->
+    <select id="listNoAnswerTop" resultType="com.qidianit.rag.ai.vo.NoAnswerVO">
+        select u.content      as question,
+               count(*)       as askCount,
+               max(u.create_time) as lastAskTime
+        from chat_message a
+        join chat_message u on u.id = (
+            select max(u2.id)
+            from chat_message u2
+            where u2.session_id = a.session_id
+              and u2.msg_role = 'user'
+              and u2.id &lt; a.id
+        )
+        where a.msg_role = 'assistant'
+          and a.intent = 'kb_qa'
+          and a.msg_status = 0
+          and ifnull(json_length(a.retrieved_chunks), 0) = 0
+        group by u.content
+        order by askCount desc
+        limit #{limit}
     </select>
 
 </mapper>

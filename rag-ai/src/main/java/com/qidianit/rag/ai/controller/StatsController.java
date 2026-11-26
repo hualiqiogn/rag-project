@@ -2,6 +2,7 @@ package com.qidianit.rag.ai.controller;
 
 import com.qidianit.rag.ai.service.StatsService;
 import com.qidianit.rag.ai.vo.OverviewVO;
+import com.qidianit.rag.ai.vo.NoAnswerVO;
 import com.qidianit.rag.ai.vo.SceneShareVO;
 import com.qidianit.rag.ai.vo.TrendVO;
 import com.qidianit.rag.common.result.R;
@@ -59,5 +60,19 @@ public class StatsController {
     @GetMapping("/scene-share")
     public R<List<SceneShareVO>> sceneShare() {
         return R.ok(statsService.sceneShare());
+    }
+
+    /**
+     * 无答案问题 TOP：用户反复问、库里查不到的问题清单
+     *
+     * <p>这是统计里唯一"指着它干活"的接口——清单上的每一行都对应一次
+     * 补文档或调分块的决策，不是摆着好看的大盘数字。
+     *
+     * @param limit 条数，默认 20
+     * @return 按提问次数降序
+     */
+    @GetMapping("/no-answer-top")
+    public R<List<NoAnswerVO>> noAnswerTop(@RequestParam(defaultValue = "20") int limit) {
+        return R.ok(statsService.noAnswerTop(limit));
     }
 }

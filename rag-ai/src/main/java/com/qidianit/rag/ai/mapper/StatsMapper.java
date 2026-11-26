@@ -1,5 +1,6 @@
 package com.qidianit.rag.ai.mapper;
 
+import com.qidianit.rag.ai.vo.NoAnswerVO;
 import com.qidianit.rag.ai.vo.SceneShareVO;
 import com.qidianit.rag.ai.vo.TopModelVO;
 import com.qidianit.rag.ai.vo.TrendVO;
@@ -105,4 +106,12 @@ public interface StatsMapper {
      * @return 场景占比列表（percent / sceneName 由 Service 计算）
      */
     List<SceneShareVO> listSceneShare();
+
+    /**
+     * 无答案问题 TOP：召回了 0 块的知识问答回答，按用户提问原文聚合
+     *
+     * @param limit 条数上限
+     * @return 按提问次数降序的 TOP 清单
+     */
+    List<NoAnswerVO> listNoAnswerTop(@Param("limit") int limit);
 }

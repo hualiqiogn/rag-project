@@ -1,6 +1,7 @@
 package com.qidianit.rag.ai.service;
 
 import com.qidianit.rag.ai.vo.OverviewVO;
+import com.qidianit.rag.ai.vo.NoAnswerVO;
 import com.qidianit.rag.ai.vo.SceneShareVO;
 import com.qidianit.rag.ai.vo.TrendVO;
 
@@ -40,4 +41,12 @@ public interface StatsService {
      * @return 场景列表，token 降序
      */
     List<SceneShareVO> sceneShare();
+
+    /**
+     * 无答案问题 TOP（默认 20 条，越界收敛到 1~50）
+     *
+     * @param limit 条数
+     * @return 按提问次数降序
+     */
+    List<NoAnswerVO> noAnswerTop(int limit);
 }
