@@ -38,8 +38,10 @@ public interface UserService {
      * @param userType 1 后台管理用户 / 2 前台注册用户；<b>由后端校验并强制用于 where 条件</b>，
      *                 不是给前端随便填的筛选器（传 1 就只看得到后台账号）
      * @param keyword  模糊匹配账号或昵称，为空则不过滤
+     * @param operatorId 当前操作者主键，用于按角色的 dataScope 过滤可见范围
      */
-    PageResult<UserVO> page(long pageNum, long pageSize, Integer userType, String keyword);
+    PageResult<UserVO> page(long pageNum, long pageSize, Integer userType, String keyword,
+                            Long operatorId);
 
     /**
      * 用户详情（编辑回显）

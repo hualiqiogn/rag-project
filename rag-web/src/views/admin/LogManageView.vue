@@ -154,9 +154,9 @@ function showDetail(row) {
 async function fetchLogin() {
   loginLoading.value = true
   try {
-    const data = await pageLoginLogs({ ...loginQuery, status: loginQuery.status ?? undefined })
-    loginRows.value = data.records
-    loginTotal.value = Number(data.total)
+    const res = await pageLoginLogs({ ...loginQuery, status: loginQuery.status ?? undefined })
+    loginRows.value = res.data.records
+    loginTotal.value = Number(res.data.total)
   } finally {
     loginLoading.value = false
   }
@@ -165,9 +165,9 @@ async function fetchLogin() {
 async function fetchOper() {
   operLoading.value = true
   try {
-    const data = await pageOperLogs({ ...operQuery, status: operQuery.status ?? undefined })
-    operRows.value = data.records
-    operTotal.value = Number(data.total)
+    const res = await pageOperLogs({ ...operQuery, status: operQuery.status ?? undefined })
+    operRows.value = res.data.records
+    operTotal.value = Number(res.data.total)
   } finally {
     operLoading.value = false
   }

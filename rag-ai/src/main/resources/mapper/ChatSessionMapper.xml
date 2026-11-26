@@ -87,4 +87,28 @@ namespace 必须等于接口全限定名。
           and deleted = 0
     </update>
 
+    <!--
+      管理端跨用户分页：where 不带归属校验（网关 JWT 已验身份，此接口只读）。
+      deleted 不过滤时能看到全部——管理员查"用户说删了但数据还在不在"就要看已删行。
+      keyword 同时模糊 title 与 session_id：管理员手里往往只有半截会话 ID。
+    -->
+    <select id="listAdmin" resultType="com.qidianit.rag.ai.vo.AdminSessionVO">
+        select session_id, user_id, title, message_count,
+               last_message_time, deleted, create_time
+        from chat_session
+        <where>
+            <if test="keyword != null and keyword != ''">
+                and (title like concat('%', #{keyword}, '%')
+                     or session_id like concat('%', #{keyword}, '%'))
+            </if>
+            <if test="userId != null">
+                and user_id = #{userId}
+            </if>
+            <if test="deleted != null">
+                and deleted = #{deleted}
+            </if>
+        </where>
+        order by coalesce(last_message_time, create_time) desc, id desc
+    </select>
+
 </mapper>

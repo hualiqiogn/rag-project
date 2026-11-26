@@ -14,6 +14,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.stereotype.Component;
+import org.springframework.util.AntPathMatcher;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
@@ -49,23 +50,38 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
         this.whiteList = whiteList;
     }
 
+    /** 白名单路径匹配器：支持 ? * ** 通配，但不再用 startsWith 前缀匹配 */
+    private final AntPathMatcher pathMatcher = new AntPathMatcher();
+
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
-        ServerHttpRequest request = exchange.getRequest();
+        // 1. 无条件剥离客户端传入的信任头，白名单分支也不能例外。
+        //    这些头只能由本过滤器验签后注入；不剥离的话，请求白名单接口时
+        //    伪造的 X-User-Id 会原样透传到下游，下游信任它就会认错人。
+        ServerHttpRequest request = exchange.getRequest().mutate()
+                .headers(headers -> {
+                    headers.remove(HEADER_USER_ID);
+                    headers.remove(HEADER_USERNAME);
+                    headers.remove(HEADER_ROLES);
+                })
+                .build();
+        ServerWebExchange cleaned = exchange.mutate().request(request).build();
         String path = request.getURI().getPath();
 
-        // 1. 白名单直接放行
-        if (whiteList.stream().anyMatch(path::startsWith)) {
-            return chain.filter(exchange);
+        // 2. 白名单：Ant 精确/通配匹配，去掉 startsWith。
+        //    startsWith 会把 /api/auth/dicts/items 这类管理接口当成
+        //    /api/auth/dicts 的子路径放行，是"配一条白名单开一片口子"。
+        if (whiteList.stream().anyMatch(pattern -> pathMatcher.match(pattern, path))) {
+            return chain.filter(cleaned);
         }
 
-        // 2. 取 Token
+        // 3. 取 Token
         String auth = request.getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
         if (auth == null || !auth.startsWith("Bearer ")) {
             return unauthorized(exchange, "未登录或令牌缺失");
         }
 
-        // 3. 验签解析
+        // 4. 验签解析
         Claims claims;
         try {
             claims = jwtTemplate.parse(auth.substring(7));
@@ -73,7 +89,7 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
             return unauthorized(exchange, "令牌无效或已过期");
         }
 
-        // 4. 身份透传给下游服务
+        // 5. 身份透传给下游服务（基于已清洗的请求，只写验签出来的身份）
         ServerHttpRequest mutated = request.mutate()
                 .header(HEADER_USER_ID, claims.getSubject())
                 .header(HEADER_USERNAME, String.valueOf(claims.get("username")))

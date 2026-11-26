@@ -9,6 +9,7 @@ import com.qidianit.rag.ingest.enums.DocStatusEnum;
 import com.qidianit.rag.ingest.interceptor.UserContext;
 import com.qidianit.rag.ingest.mapper.KbDocumentMapper;
 import com.qidianit.rag.ingest.mapper.KbKnowledgeMapper;
+import com.qidianit.rag.ingest.service.DocumentIndexPipelineService;
 import com.qidianit.rag.ingest.service.DocumentService;
 import com.qidianit.rag.ingest.vo.DocProgressVO;
 import com.qidianit.rag.ingest.vo.DocumentVO;
@@ -67,6 +68,7 @@ public class DocumentServiceImpl implements DocumentService {
     private final KbDocumentMapper docMapper;
     private final KbKnowledgeMapper kbMapper;
     private final MinioClient minioClient;
+    private final DocumentIndexPipelineService indexPipeline;
 
     /** 目标桶名，与 Nacos 的 rag.minio.bucket 同源 */
     @Value("${rag.minio.bucket:rag-docs}")
@@ -84,10 +86,12 @@ public class DocumentServiceImpl implements DocumentService {
 
     public DocumentServiceImpl(KbDocumentMapper docMapper,
                                KbKnowledgeMapper kbMapper,
-                               MinioClient minioClient) {
+                               MinioClient minioClient,
+                               DocumentIndexPipelineService indexPipeline) {
         this.docMapper = docMapper;
         this.kbMapper = kbMapper;
         this.minioClient = minioClient;
+        this.indexPipeline = indexPipeline;
     }
 
     @Override
@@ -151,9 +155,25 @@ public class DocumentServiceImpl implements DocumentService {
         }
         String md5 = DigestUtils.md5DigestAsHex(bytes);
 
-        // ③ 秒传判定：同库同 MD5 未删除文档已存在，不传 MinIO、不插库，直接返回老记录
+        // ③ 秒传判定：同库同 MD5 未删除文档已存在，不传 MinIO、不插库。
+        //    但只有"已完成"才是真秒传：命中失败/卡在中间态的旧记录，
+        //    以前直接 dedup 返回，用户以为文件已存在，实际 forever 不可检索。
+        //    这里重置为待处理并重新入队，正文 key 由 MD5 决定，不用重传。
         DocumentVO exist = docMapper.getByMd5(kbId, md5);
         if (exist != null) {
+            if (exist.getStatus() == null
+                    || exist.getStatus() != DocStatusEnum.COMPLETED.getCode()) {
+                docMapper.resetForReindex(exist.getId());
+                try {
+                    indexPipeline.submit(exist.getId());
+                } catch (Exception e) {
+                    log.warn("秒传命中未完成文档，自动重建入队失败：docId={}，{}",
+                            exist.getId(), e.getMessage());
+                }
+                exist.setStatus(STATUS_PENDING);
+                exist.setChunkCount(0);
+                exist.setErrorMsg(null);
+            }
             exist.setDedup(true);
             return exist;
         }

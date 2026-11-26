@@ -177,7 +177,18 @@ public class AnswerAuditor {
             // 裁判走 AUDIT 场景的降级链；modelId 传 null 表示用户不指定，由场景路由决定
             ChatResult result = gateway.call(null, SceneTypeEnum.AUDIT, sessionId, new Prompt(messages));
             String text = result.getResponse().getResult().getOutput().getText();
-            String json = text.substring(text.indexOf('{'), text.lastIndexOf('}') + 1);
+            if (text == null) {
+                throw new IllegalStateException("审核裁判返回为空");
+            }
+            // 裁判有时吐纯文本或漏花括号：indexOf 返回 -1 时 substring(-1, 0)
+            // 会抛异常，被外层 catch 吞成"调用失败→放行"，L2 就白跑了。
+            // 这里显式校验，日志里能区分"解析失败"和"调用失败"。
+            int open = text.indexOf('{');
+            int close = text.lastIndexOf('}');
+            if (open < 0 || close <= open) {
+                throw new IllegalStateException("审核裁判返回非 JSON：" + abbreviate(text, 120));
+            }
+            String json = text.substring(open, close + 1);
             JsonNode node = objectMapper.readTree(json);
             String verdict = node.path("verdict").asText("grounded");
             String reason = node.path("reason").asText("");

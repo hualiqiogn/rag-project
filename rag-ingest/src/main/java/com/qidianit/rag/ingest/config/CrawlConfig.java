@@ -8,6 +8,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.web.client.RestTemplate;
 
+import java.net.HttpURLConnection;
 import java.util.concurrent.ThreadPoolExecutor;
 
 /**
@@ -44,9 +45,15 @@ public class CrawlConfig {
 
     @Bean("crawlRestTemplate")
     public RestTemplate crawlRestTemplate() {
+        // 禁止 HttpURLConnection 自动跟随 3xx：CrawlExecutor.assertPublicUrl
+        // 只校验了初始 URL，跟随重定向会绕过校验去访问内网/云元数据地址（SSRF）。
+        // SimpleClientHttpRequestFactory 底层就是 HttpURLConnection，没有 per-factory
+        // 的开关，只能在进程级关掉；本服务只有采集用它，影响范围可控。
+        HttpURLConnection.setFollowRedirects(false);
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(5_000);
         factory.setReadTimeout(20_000);
+        factory.setOutputStreaming(false);
         RestTemplate restTemplate = new RestTemplate(factory);
         // 统一 UA：很多站点对空 UA 直接 403，礼貌爬取从 UA 开始
         restTemplate.getInterceptors().add((request, body, execution) -> {

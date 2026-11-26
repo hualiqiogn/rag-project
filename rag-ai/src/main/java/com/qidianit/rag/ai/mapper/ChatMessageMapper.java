@@ -1,6 +1,8 @@
 package com.qidianit.rag.ai.mapper;
 
+import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.qidianit.rag.ai.entity.ChatMessage;
+import com.qidianit.rag.ai.vo.AdminMessageVO;
 import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
@@ -69,5 +71,24 @@ public interface ChatMessageMapper {
     ChatMessage getByIdAndSessionAndUser(@Param("messageId") Long messageId,
                                          @Param("sessionId") String sessionId,
                                          @Param("userId") Long userId);
+
+    /**
+     * 管理端跨用户分页查消息，反馈按消息聚合为一行
+     *
+     * <p>意图/审核状态是管理端复盘意图分流与 L1/L2 审核效果的主要数据源；
+     * 反馈走聚合子查询（赞数/踩数/踩的原因），避免一对多 join 把分页行数撑爆。
+     *
+     * @param page     分页参数（插件拦截改写）
+     * @param sessionId 会话业务 ID 精确匹配，可空
+     * @param userId   按用户过滤，可空
+     * @param msgRole  按角色过滤：user / assistant / system，可空
+     * @param intent   按意图过滤：kb_qa / chitchat / oos / clarify，可空
+     * @return 分页结果
+     */
+    IPage<AdminMessageVO> listAdmin(IPage<AdminMessageVO> page,
+                                    @Param("sessionId") String sessionId,
+                                    @Param("userId") Long userId,
+                                    @Param("msgRole") String msgRole,
+                                    @Param("intent") String intent);
 
 }

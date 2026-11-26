@@ -141,17 +141,17 @@ const routes = [
 
       // ---- 会话管理 ----
       {
-        // 会话管理：chat_session 列表（跨用户视角），页面待补
+        // 会话管理：chat_session 跨用户列表（AdminChatController /ai/admin/chat/sessions）
         path: 'admin/session',
         name: 'SessionManage',
-        component: () => import('../views/admin/PlaceholderView.vue'),
+        component: () => import('../views/admin/SessionManageView.vue'),
         meta: { title: '会话管理', perm: 'chat:session:list', admin: true }
       },
       {
-        // 消息管理：chat_message 明细（意图/改写句/token/审核状态/反馈），页面待补
+        // 消息管理：chat_message 明细（意图/改写句/token/审核状态/反馈聚合）
         path: 'admin/session/message',
         name: 'MessageManage',
-        component: () => import('../views/admin/PlaceholderView.vue'),
+        component: () => import('../views/admin/MessageManageView.vue'),
         meta: { title: '消息管理', perm: 'chat:message:list', admin: true }
       },
 

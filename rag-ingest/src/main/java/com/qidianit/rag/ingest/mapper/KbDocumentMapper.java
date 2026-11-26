@@ -113,6 +113,18 @@ public interface KbDocumentMapper extends BaseMapper<KbDocument> {
      */
     int insertDoc(KbDocument doc);
 
+    /**
+     * 采集去重插入：来源 URL 已存在时不插
+     *
+     * <p>取代"先 count 再 insert"：两步之间别的采集任务可能插同一条，
+     * 两边都判重通过就重复入库。单条 SQL 的 where not exists 在同一事务里
+     * 看得到已提交行，并发下由数据库自己保证幂等。
+     *
+     * @param doc 待插入文档，插入成功时回填主键
+     * @return 1 插入成功，0 已存在被跳过
+     */
+    int insertIfAbsent(KbDocument doc);
+
     // ==================== 索引管线：实体查询与状态推进 ====================
 
     /**
@@ -212,4 +224,17 @@ public interface KbDocumentMapper extends BaseMapper<KbDocument> {
      * @return 影响行数，0 表示当前不是失败态
      */
     int resetForRetry(@Param("id") Long id);
+
+    /**
+     * 秒传命中未完成文档时重置为待处理
+     *
+     * <p>与 resetForRetry 的区别：后者只认 status=5，而秒传可能命中 0/1/2/3
+     * 任意中间态（上次管线卡住、服务重启）。这些文档正文还在 MinIO、key 由
+     * MD5 决定不会重复上传，但状态不是完成态就不该当"秒传成功"返回。
+     * where 里带 status != 4，已完成的不动。
+     *
+     * @param id 文档主键
+     * @return 影响行数
+     */
+    int resetForReindex(@Param("id") Long id);
 }

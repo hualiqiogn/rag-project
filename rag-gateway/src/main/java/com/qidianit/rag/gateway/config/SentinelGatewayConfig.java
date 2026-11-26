@@ -33,8 +33,13 @@ public class SentinelGatewayConfig {
         GatewayApiDefinitionManager.loadApiDefinitions(definitions);
 
         // 限流规则：ai-api 每秒最多 5 个请求
+        //
+        // resourceMode 必须显式设为 CUSTOM_API_NAME：GatewayFlowRule 默认是
+        // RESOURCE_MODE_ROUTE_ID，会把 "ai-api" 当路由 ID 去匹配，而路由 ID 里
+        // 根本没有这个名字——规则挂不上，限流形同虚设。这是"不报错的错"。
         Set<GatewayFlowRule> rules = new HashSet<>();
         GatewayFlowRule aiRule = new GatewayFlowRule("ai-api");
+        aiRule.setResourceMode(SentinelGatewayConstants.RESOURCE_MODE_CUSTOM_API_NAME);
         aiRule.setCount(5);
         aiRule.setIntervalSec(1);
         rules.add(aiRule);

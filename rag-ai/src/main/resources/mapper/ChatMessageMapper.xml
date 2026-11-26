@@ -100,4 +100,44 @@ retrieved_chunks 是 JSON 列，实体里用 String 存 "[101,205,309]" 这样�
           and user_id = #{userId}
     </select>
 
+    <!--
+      管理端跨用户分页。反馈用聚合子查询而不是直接 join：
+      chat_feedback 唯一键是 (message_id, user_id)，一条消息可被多人分别点赞点踩，
+      直接 join 一行消息会膨胀成 N 行，分页 total 就不可信了。
+      聚合成"赞数/踩数/原因合集"三列，语义也更贴近管理端的提问方式。
+    -->
+    <select id="listAdmin" resultType="com.qidianit.rag.ai.vo.AdminMessageVO">
+        select m.id, m.session_id, m.user_id, m.msg_role, m.content, m.model_code,
+               m.prompt_tokens, m.completion_tokens, m.total_tokens,
+               m.cost_time, m.msg_status, m.create_time,
+               m.intent, m.rewritten_query, m.audit_status, m.audit_reason,
+               ifnull(f.like_count, 0)      as like_count,
+               ifnull(f.dislike_count, 0)   as dislike_count,
+               f.feedback_reasons
+        from chat_message m
+        left join (
+            select message_id,
+                   sum(case when rating = 1 then 1 else 0 end) as like_count,
+                   sum(case when rating = 2 then 1 else 0 end) as dislike_count,
+                   group_concat(case when rating = 2 then reason end separator '; ') as feedback_reasons
+            from chat_feedback
+            group by message_id
+        ) f on f.message_id = m.id
+        <where>
+            <if test="sessionId != null and sessionId != ''">
+                and m.session_id = #{sessionId}
+            </if>
+            <if test="userId != null">
+                and m.user_id = #{userId}
+            </if>
+            <if test="msgRole != null and msgRole != ''">
+                and m.msg_role = #{msgRole}
+            </if>
+            <if test="intent != null and intent != ''">
+                and m.intent = #{intent}
+            </if>
+        </where>
+        order by m.id desc
+    </select>
+
 </mapper>

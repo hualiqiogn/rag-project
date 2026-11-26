@@ -1,6 +1,8 @@
 package com.qidianit.rag.ai.mapper;
 
+import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.qidianit.rag.ai.entity.ChatSession;
+import com.qidianit.rag.ai.vo.AdminSessionVO;
 import org.apache.ibatis.annotations.Param;
 
 import java.time.LocalDateTime;
@@ -71,4 +73,22 @@ public interface ChatSessionMapper {
      * @return 影响行数；0 表示不存在或不属于该用户
      */
     int removeBySessionIdAndUser(@Param("sessionId") String sessionId, @Param("userId") Long userId);
+
+    /**
+     * 管理端跨用户分页查会话
+     *
+     * <p>与业务查询最大的不同：<b>where 里没有 user_id 归属校验</b>——
+     * 这是给管理员复盘全库会话用的只读接口，身份校验由网关 JWT 负责。
+     * 分页由 MyBatis-Plus 插件在 SQL 外自动加 limit 与 count。
+     *
+     * @param page     分页参数（插件拦截改写）
+     * @param keyword  标题或会话 ID 模糊匹配，可空
+     * @param userId   按用户过滤，可空
+     * @param deleted  删除状态过滤：0 未删 1 已删，空不过滤
+     * @return 分页结果
+     */
+    IPage<AdminSessionVO> listAdmin(IPage<AdminSessionVO> page,
+                                    @Param("keyword") String keyword,
+                                    @Param("userId") Long userId,
+                                    @Param("deleted") Integer deleted);
 }

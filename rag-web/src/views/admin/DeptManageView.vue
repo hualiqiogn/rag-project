@@ -125,7 +125,8 @@ const parentOptions = computed(() => {
 async function loadTree() {
   loading.value = true
   try {
-    tree.value = await getDeptTree()
+    const res = await getDeptTree()
+    tree.value = res.data ?? []
   } finally {
     loading.value = false
   }

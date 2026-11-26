@@ -214,20 +214,16 @@ public class AuthServiceImpl implements AuthService {
     }
 
     private void handleLoginFail(SysUser user, LocalDateTime now) {
-        int fail = (user.getLoginFailCount() == null ? 0 : user.getLoginFailCount()) + 1;
+        // 原子自增：并发失败请求各自 +1，不会读到同一个旧值互相覆盖。
+        // 达阈值时 SQL 顺带写 lock_until，未达阈值原样保留。
+        userMapper.incrLoginFailCount(user.getId(), maxLoginFail, now.plusMinutes(lockMinutes));
+        Integer count = userMapper.getLoginFailCount(user.getId());
+        int fail = count == null ? 0 : count;
 
         if (fail >= maxLoginFail) {
-            userMapper.update(null, new LambdaUpdateWrapper<SysUser>()
-                    .eq(SysUser::getId, user.getId())
-                    .set(SysUser::getLoginFailCount, 0)
-                    .set(SysUser::getLockUntil, now.plusMinutes(lockMinutes)));
             log.warn("账号锁定 userId={} 连续失败={}次", user.getId(), fail);
             throw new BizException(401, "密码连续错误 " + fail + " 次，账号已锁定 " + lockMinutes + " 分钟");
         }
-
-        userMapper.update(null, new LambdaUpdateWrapper<SysUser>()
-                .eq(SysUser::getId, user.getId())
-                .set(SysUser::getLoginFailCount, fail));
         log.warn("登录失败：密码错误 userId={} 第{}次", user.getId(), fail);
         throw new BizException(401, "用户名或密码错误，还可尝试 " + (maxLoginFail - fail) + " 次");
     }

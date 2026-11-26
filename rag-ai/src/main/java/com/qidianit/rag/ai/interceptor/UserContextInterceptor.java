@@ -7,6 +7,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 
+import java.util.Arrays;
+import java.util.Set;
+import java.util.stream.Collectors;
+
 /**
  * 从网关透传的请求头中读取用户身份，放入 ThreadLocal
  *
@@ -35,13 +39,41 @@ public class UserContextInterceptor implements HandlerInterceptor {
             return true;
         }
         try {
-            UserContext.set(Long.valueOf(userId), request.getHeader("X-Username"));
+            UserContext.set(Long.valueOf(userId), request.getHeader("X-Username"),
+                    parseRoles(request.getHeader("X-Roles")));
         } catch (NumberFormatException e) {
             // 头被伪造或网关换了编码：不抛异常打断请求，当作匿名处理，
             // 需要的接口会在 Service 层以 401 拒绝
             log.warn("非法的 X-User-Id 请求头：{}", userId);
         }
         return true;
+    }
+
+    /**
+     * 解析网关注入的角色头
+     *
+     * <p>网关用 {@code String.valueOf(claims.get("roles"))} 写头，JWT 里 roles 是
+     * List，所以拿到的是 {@code [ADMIN, USER]} 这种带方括号的形式；去掉首尾括号
+     * 再按逗号切。解析失败就当无角色，管理端接口会据此拒绝，不会误放行。
+     *
+     * @param header X-Roles 头，可空
+     * @return 角色标识集合；空头返回空集合
+     */
+    private Set<String> parseRoles(String header) {
+        if (header == null || header.isBlank()) {
+            return Set.of();
+        }
+        String text = header.trim();
+        if (text.startsWith("[") && text.endsWith("]")) {
+            text = text.substring(1, text.length() - 1);
+        }
+        if (text.isBlank()) {
+            return Set.of();
+        }
+        return Arrays.stream(text.split(","))
+                .map(String::trim)
+                .filter(role -> !role.isEmpty())
+                .collect(Collectors.toSet());
     }
 
     /**

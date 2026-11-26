@@ -290,13 +290,20 @@ public class ChatServiceImpl implements ChatService {
         // 重写本身也走 gateway，token 在 ai_call_log 里自动多记一笔，成本透明
         AuditResult audit = null;
         if (IntentType.KB_QA.getCode().equals(ctx.intentCode())) {
-            audit = auditor.auditAndFix(ctx.sessionId(), question, answer, ctx.references(),
-                    fixMessages -> chatGateway.call(request.getModelId(), SceneTypeEnum.CHAT,
-                            ctx.sessionId(), new Prompt(fixMessages)));
-            answer = audit.getAnswer();
-            if (audit.isFixed()) {
-                log.info("审核重写生效：sessionId={}，verdict={}，problem={}",
-                        ctx.sessionId(), audit.getVerdict(), audit.getProblem());
+            try {
+                audit = auditor.auditAndFix(ctx.sessionId(), question, answer, ctx.references(),
+                        fixMessages -> chatGateway.call(request.getModelId(), SceneTypeEnum.CHAT,
+                                ctx.sessionId(), new Prompt(fixMessages)));
+                answer = audit.getAnswer();
+                if (audit.isFixed()) {
+                    log.info("审核重写生效：sessionId={}，verdict={}，problem={}",
+                            ctx.sessionId(), audit.getVerdict(), audit.getProblem());
+                }
+            } catch (Exception e) {
+                // 与流式链路一致：审核是增强，不是业务前置条件。
+                // 重写模型全挂时不能把已经生成好的答案变成 500——
+                // 记 warn 后按原答案交付，审计缺口由日志兜底。
+                log.warn("同步审核失败，按原答案交付：sessionId={}，{}", ctx.sessionId(), e.getMessage());
             }
         }
 
@@ -333,10 +340,16 @@ public class ChatServiceImpl implements ChatService {
     @Override
     public void streamChat(ChatRequest request, Long userId, SseEmitter emitter) {
         AiTrace.start();
+        // SSE 跑在 sseExecutor 线程，网关注入的 ThreadLocal 不会自动跟过来。
+        // 控制器已解析好 userId 并传进来，这里写回上下文，让下游 AiChatGateway /
+        // RetrievalService 里的 UserContext.getUserId() 记账落到正确的人头上；
+        // 线程池线程会复用，finally 里必须清理，否则身份会串给下一个请求。
+        UserContext.set(userId, null);
         try {
             doStreamChat(request, userId, emitter);
         } finally {
             AiTrace.clear();
+            UserContext.clear();
         }
     }
 

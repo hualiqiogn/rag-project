@@ -31,6 +31,9 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 @RequestMapping("/ai")
 public class ChatController {
 
+    /** 提问长度上限，与 ChatRequest 的 @Size(max) 保持同一口径 */
+    private static final int MAX_QUESTION_LENGTH = 2000;
+
     private final ChatService chatService;
 
     /**
@@ -87,6 +90,14 @@ public class ChatController {
         Long userId = UserContext.getUserId();
         if (userId == null) {
             throw new BizException(401, "未登录或登录已过期");
+        }
+        // GET 参数不走 @Valid，同步链路的 2000 字上限在这里补上——
+        // 否则超长问题会一路进 embedding 和 Prompt，白白烧 token 还可能撑爆上下文。
+        if (question == null || question.isBlank()) {
+            throw new BizException(400, "提问内容不能为空");
+        }
+        if (question.length() > MAX_QUESTION_LENGTH) {
+            throw new BizException(400, "提问内容过长，请控制在 " + MAX_QUESTION_LENGTH + " 字以内");
         }
         // 超时 0 = 永不超时：生成时长不可控，真正的看门狗是网关里的流式超时配置
         SseEmitter emitter = new SseEmitter(0L);

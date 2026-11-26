@@ -51,7 +51,20 @@ public interface SysUserMapper extends BaseMapper<SysUser> {
      */
     Page<UserVO> selectUserPage(Page<?> page,
                                 @Param("userType") Integer userType,
-                                @Param("keyword") String keyword);
+                                @Param("keyword") String keyword,
+                                @Param("scopeDeptId") Long scopeDeptId,
+                                @Param("scopeUserId") Long scopeUserId);
+
+    /**
+     * 查当前用户所有启用角色中最严格的数据范围
+     *
+     * <p>data_scope：1 全部 / 2 本部门 / 3 仅本人。多角色取数值最大（最严格）的那个，
+     * 权限不叠加——否则给用户多加一个"全部数据"角色就越权了。
+     *
+     * @param userId 用户主键
+     * @return 数据范围；无有效角色返回 null，按最严格的"仅本人"处理
+     */
+    Integer selectDataScopeByUserId(@Param("userId") Long userId);
 
     /**
      * 按主键查单个用户（含部门名、角色名），编辑回显用
@@ -110,4 +123,28 @@ public interface SysUserMapper extends BaseMapper<SysUser> {
      * 批量写入用户-角色分配（XML foreach 拼 values）
      */
     int insertUserRoles(@Param("userId") Long userId, @Param("roleIds") List<Long> roleIds);
+
+    /**
+     * 登录失败原子自增，达阈值时顺带置锁定时间
+     *
+     * <p>必须在 SQL 里做 {@code login_fail_count = login_fail_count + 1}：
+     * 先 select 出来在 Java 里 +1 再写回，并发失败请求会读到同一个旧值、
+     * 写回同一个新值，计数丢失，锁定阈值被绕过。
+     *
+     * @param userId    用户主键
+     * @param maxFail   锁定阈值
+     * @param lockUntil 锁定截止时间；失败次数未达阈值时 SQL 不动 lock_until
+     * @return 影响行数
+     */
+    int incrLoginFailCount(@Param("userId") Long userId,
+                           @Param("maxFail") int maxFail,
+                           @Param("lockUntil") java.time.LocalDateTime lockUntil);
+
+    /**
+     * 查当前失败次数（自增后回读，用于生成剩余次数提示）
+     *
+     * @param userId 用户主键
+     * @return 失败次数
+     */
+    Integer getLoginFailCount(@Param("userId") Long userId);
 }

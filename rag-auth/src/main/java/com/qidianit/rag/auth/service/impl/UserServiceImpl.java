@@ -52,6 +52,11 @@ public class UserServiceImpl implements UserService {
     /** 前台注册用户 */
     private static final int TYPE_FRONT = 2;
 
+    /** 数据范围：全部 / 本部门 / 仅本人，与 sys_role.data_scope 字典一致 */
+    private static final int SCOPE_ALL = 1;
+    private static final int SCOPE_DEPT = 2;
+    private static final int SCOPE_SELF = 3;
+
     /** 超级管理员角色标识：挂了它的账号不允许删除、不允许禁用 */
     private static final String ROLE_KEY_ADMIN = "ADMIN";
     /** 前台注册用户默认角色标识 */
@@ -74,16 +79,42 @@ public class UserServiceImpl implements UserService {
     // ------------------------------------------------------------------
 
     @Override
-    public PageResult<UserVO> page(long pageNum, long pageSize, Integer userType, String keyword) {
+    public PageResult<UserVO> page(long pageNum, long pageSize, Integer userType, String keyword,
+                                   Long operatorId) {
         // 【安全要点】只认 1 和 2，其它值一律拒绝。
         // 如果把 userType 当初普通筛选条件直接拼进 SQL，前端传个 3 或者 null
         // 就可能把两类用户混在一起，或者绕过类型隔离。
         if (userType == null || (userType != TYPE_ADMIN && userType != TYPE_FRONT)) {
             throw new BizException(400, "用户类型只能是 1（后台管理用户）或 2（前台注册用户）");
         }
+        if (operatorId == null) {
+            throw new BizException(401, "未登录或令牌缺失");
+        }
+
+        // 数据范围：1 全部 / 2 本部门 / 3 仅本人。多角色取最严格值，
+        // 查不到角色（null）时也按"仅本人"处理——宁可少看，不可越权。
+        // ADMIN 是超管，恒见全部：角色表 data_scope 配错也不会把管理员锁在自己的记录上。
+        Long scopeDeptId = null;
+        Long scopeUserId = null;
+        boolean admin = userMapper.selectRoleKeysByUserId(operatorId).contains(ROLE_KEY_ADMIN);
+        if (!admin) {
+            Integer scope = userMapper.selectDataScopeByUserId(operatorId);
+            if (scope == null || scope == SCOPE_SELF) {
+                scopeUserId = operatorId;
+            } else if (scope == SCOPE_DEPT) {
+                SysUser operator = userMapper.selectById(operatorId);
+                scopeDeptId = operator == null ? -1L : operator.getDeptId();
+                // 操作者没有部门：本部门范围看不到任何人，用不可能的主键值兜底
+                if (scopeDeptId == null) {
+                    scopeDeptId = -1L;
+                }
+            }
+            // 剩下 scope == SCOPE_ALL 时不带任何过滤条件，见全部
+        }
 
         String kw = StringUtils.hasText(keyword) ? keyword.trim() : null;
-        Page<UserVO> page = userMapper.selectUserPage(new Page<>(pageNum, pageSize), userType, kw);
+        Page<UserVO> page = userMapper.selectUserPage(new Page<>(pageNum, pageSize),
+                userType, kw, scopeDeptId, scopeUserId);
         return new PageResult<>(page.getCurrent(), page.getSize(), page.getTotal(), page.getRecords());
     }
 
@@ -156,6 +187,9 @@ public class UserServiceImpl implements UserService {
                 .set(SysUser::getPhone, blankToNull(req.getPhone()))
                 .set(SysUser::getGender, req.getGender() == null ? 0 : req.getGender())
                 .set(SysUser::getRemark, blankToNull(req.getRemark()))
+                // 编辑弹窗里能改状态，就必须写进去；漏 set 会静默忽略，
+                // 管理员以为禁用了账号，实际状态没变——与独立的状态切换接口口径也要一致
+                .set(SysUser::getStatus, req.getStatus() == null ? 0 : req.getStatus())
                 .set(SysUser::getUpdateBy, operatorId)
                 .set(SysUser::getUpdateTime, LocalDateTime.now());
 

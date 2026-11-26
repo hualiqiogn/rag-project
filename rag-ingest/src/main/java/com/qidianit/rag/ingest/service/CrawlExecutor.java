@@ -56,6 +56,7 @@ public class CrawlExecutor {
     private final CrawlTaskMapper taskMapper;
     private final CrawlLogMapper logMapper;
     private final KbDocumentMapper docMapper;
+    private final DocumentIndexPipelineService indexPipeline;
     private final RestTemplate crawlRestTemplate;
     private final ObjectMapper objectMapper;
 
@@ -66,11 +67,13 @@ public class CrawlExecutor {
     public CrawlExecutor(CrawlTaskMapper taskMapper,
                          CrawlLogMapper logMapper,
                          KbDocumentMapper docMapper,
+                         DocumentIndexPipelineService indexPipeline,
                          @Qualifier("crawlRestTemplate") RestTemplate crawlRestTemplate,
                          ObjectMapper objectMapper) {
         this.taskMapper = taskMapper;
         this.logMapper = logMapper;
         this.docMapper = docMapper;
+        this.indexPipeline = indexPipeline;
         this.crawlRestTemplate = crawlRestTemplate;
         this.objectMapper = objectMapper;
     }
@@ -95,13 +98,25 @@ public class CrawlExecutor {
             };
             total = items.size();
             for (CrawledItem item : items) {
-                // 去重键 (kb_id, source_url)：重复的直接跳过，不计成功也不计失败
-                if (docMapper.countBySource(task.getKbId(), item.url()) > 0) {
+                // 去重键 (kb_id, source_url) 放到 insert 的 where not exists 里，
+                // 一条 SQL 完成判重+插入；原来的 count-then-insert 并发下会双插。
+                // 先把正文落盘再插入：插入被跳过时删掉刚写的临时文件，避免垃圾堆积。
+                KbDocument doc = buildDocument(task, item);
+                if (docMapper.insertIfAbsent(doc) == 0) {
+                    deleteOrphanFile(doc.getFilePath());
                     skip++;
                     continue;
                 }
-                docMapper.insert(buildDocument(task, item));
                 docMapper.incrementDocCount(task.getKbId());
+                // 采集进来的文档也是文档：落库后自动进索引管线。
+                // 以前只写 status=0 等手动触发，采集完永远搜不到——
+                // 这里 submit 是异步入队，不阻塞采集循环；单篇入队失败不能
+                // 拖垮整批（队列满/瞬时异常时留待管理页手动重试）。
+                try {
+                    indexPipeline.submit(doc.getId());
+                } catch (Exception e) {
+                    log.warn("采集文档自动入队失败，可手动重试：docId={}，{}", doc.getId(), e.getMessage());
+                }
                 success++;
             }
             message = "共 " + total + " 条，新增 " + success + " 条，去重跳过 " + skip + " 条";
@@ -180,9 +195,12 @@ public class CrawlExecutor {
     /** web：jsoup 按 CSS 选择器抽正文 */
     private List<CrawledItem> webItems(CrawlTask task, JsonNode cfg) throws Exception {
         assertPublicUrl(task.getSourceUrl());
+        // 不跟随重定向：assertPublicUrl 只校验了初始 URL，
+        // 302 到内网地址就绕过了 SSRF 防护。
         Document doc = Jsoup.connect(task.getSourceUrl())
                 .userAgent(USER_AGENT)
                 .timeout(20_000)
+                .followRedirects(false)
                 .get();
         String selector = cfg.path("contentSelector").asText("article");
         Elements blocks = doc.select(selector);
@@ -255,6 +273,23 @@ public class CrawlExecutor {
         } catch (Exception e) {
             // 落盘失败就别写库了：写了 file_path 也是空指向，下游一定读不到
             throw new BizException(500, "正文落盘失败：" + rootMessage(e));
+        }
+    }
+
+    /**
+     * 删除去重时未入库的孤立正文文件
+     *
+     * @param path 正文落盘路径，为空时不处理
+     */
+    private void deleteOrphanFile(String path) {
+        if (path == null || path.isBlank()) {
+            return;
+        }
+        try {
+            Files.deleteIfExists(Paths.get(path));
+        } catch (Exception e) {
+            // 删不掉只是留点磁盘垃圾，不影响业务，记 warn 即可
+            log.warn("删除孤立采集正文失败：{}，{}", path, e.getMessage());
         }
     }
 

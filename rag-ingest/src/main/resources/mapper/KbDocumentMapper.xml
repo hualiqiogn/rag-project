@@ -96,6 +96,23 @@
              0, #{createBy}, CURRENT_TIMESTAMP, #{updateBy}, CURRENT_TIMESTAMP)
     </insert>
 
+    <!-- 采集去重插入：where not exists 把判重和插入合成一条 SQL，并发不会双插 -->
+    <insert id="insertIfAbsent" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        insert into kb_document
+            (kb_id, doc_name, doc_type, file_path, file_size, file_md5,
+             page_count, status, chunk_count, error_msg, source_type, source_url,
+             deleted, create_by, create_time, update_by, update_time)
+        select #{kbId}, #{docName}, #{docType}, #{filePath}, #{fileSize}, #{fileMd5},
+               #{pageCount}, #{status}, #{chunkCount}, #{errorMsg}, #{sourceType}, #{sourceUrl},
+               0, #{createBy}, CURRENT_TIMESTAMP, #{updateBy}, CURRENT_TIMESTAMP
+        where not exists (
+            select 1 from kb_document d
+            where d.kb_id = #{kbId}
+              and d.source_url = #{sourceUrl}
+              and d.deleted = 0
+        )
+    </insert>
+
     <!-- ================= 采集侧写入 ================= -->
 
     <select id="countBySource" resultType="long">
@@ -209,6 +226,18 @@
         where id = #{id}
           and deleted = 0
           and status = 5
+    </update>
+
+    <!-- 秒传命中未完成文档：任意非完成态重置为待处理，已完成的绝不动 -->
+    <update id="resetForReindex">
+        update kb_document
+        set status = 0,
+            error_msg = null,
+            chunk_count = 0,
+            update_time = CURRENT_TIMESTAMP
+        where id = #{id}
+          and deleted = 0
+          and status &lt;&gt; 4
     </update>
 
 </mapper>

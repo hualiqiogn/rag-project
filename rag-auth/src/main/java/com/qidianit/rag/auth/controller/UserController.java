@@ -74,8 +74,10 @@ public class UserController {
     public R<PageResult<UserVO>> page(@RequestParam(defaultValue = "1") long pageNum,
                                       @RequestParam(defaultValue = "10") long pageSize,
                                       @RequestParam(required = false) Integer userType,
-                                      @RequestParam(required = false) String keyword) {
-        return R.ok(userService.page(pageNum, pageSize, userType, keyword));
+                                      @RequestParam(required = false) String keyword,
+                                      @RequestHeader(value = "X-User-Id", required = false) Long operatorId) {
+        return R.ok(userService.page(pageNum, pageSize, userType, keyword,
+                requireOperator(operatorId)));
     }
 
     @GetMapping("/users/{id}")
@@ -174,6 +176,7 @@ public class UserController {
         return R.ok();
     }
 
+    @OperLog(value = "修改本人密码", businessType = OperTypeEnum.UPDATE)
     @PutMapping("/me/password")
     public R<Void> changeOwnPassword(@RequestBody @Valid PasswordRequest req,
                                      @RequestHeader(value = "X-User-Id", required = false) Long userId) {

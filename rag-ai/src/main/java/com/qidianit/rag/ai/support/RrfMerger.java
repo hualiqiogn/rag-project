@@ -70,8 +70,14 @@ public class RrfMerger {
         List<RetrievalChunkVO> fused = new ArrayList<>(accumulator.size());
         for (Map.Entry<Long, double[]> entry : accumulator.entrySet()) {
             RetrievalChunkVO chunk = chunks.get(entry.getKey());
-            // rankScore 是内部排序依据；score 保持原始相似度给前端展示
-            chunk.setRankScore(entry.getValue()[0]);
+            // rankScore 是内部排序依据；score 是展示分，取各路最高相似度。
+            // acc[1] 上面算出来了就必须写回，否则同一块被多路召回时
+            // 展示分只留第一路的值，与"取最大才不亏待它"的契约不符。
+            double[] acc = entry.getValue();
+            if (acc[1] > 0) {
+                chunk.setScore(acc[1]);
+            }
+            chunk.setRankScore(acc[0]);
             fused.add(chunk);
         }
         fused.sort((a, b) -> Double.compare(b.getRankScore(), a.getRankScore()));

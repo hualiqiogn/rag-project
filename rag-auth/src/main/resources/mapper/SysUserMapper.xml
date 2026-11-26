@@ -74,7 +74,25 @@
             and (u.username like concat('%', #{keyword}, '%')
                  or u.nickname like concat('%', #{keyword}, '%'))
         </if>
+        <!-- 数据权限：scopeDeptId 非空限定本部门，scopeUserId 非空限定仅本人；
+             两者都为空表示"全部数据"。参数由 Service 按角色 dataScope 计算，
+             不接受前端传值，避免绕过。 -->
+        <if test="scopeDeptId != null">
+            and u.dept_id = #{scopeDeptId}
+        </if>
+        <if test="scopeUserId != null">
+            and u.id = #{scopeUserId}
+        </if>
         order by u.id
+    </select>
+
+    <select id="selectDataScopeByUserId" resultType="java.lang.Integer">
+        select max(r.data_scope)
+        from sys_role r
+                 join sys_user_role ur on ur.role_id = r.id
+        where ur.user_id = #{userId}
+          and r.status = 0
+          and r.deleted = 0
     </select>
 
     <!-- 单个用户（编辑回显），条件同上 -->
@@ -174,5 +192,25 @@
       本项目选方案 0（就让它 N+1），因为课上讲清"为什么会慢"比"看起来很快"更有价值。
       ==========================================================================
     -->
+
+    <!--
+      登录失败计数原子自增：一条 SQL 里完成 +1，并发请求不会互相覆盖。
+      达阈值时用 case 顺带写 lock_until，未达阈值保留原锁定时间（通常 null）。
+      update_time 一并刷新，便于排查"这账号什么时候被撞库"。
+    -->
+    <update id="incrLoginFailCount">
+        update sys_user
+        set login_fail_count = login_fail_count + 1,
+            lock_until = case
+                when login_fail_count + 1 &gt;= #{maxFail} then #{lockUntil}
+                else lock_until
+            end,
+            update_time = now()
+        where id = #{userId}
+    </update>
+
+    <select id="getLoginFailCount" resultType="java.lang.Integer">
+        select login_fail_count from sys_user where id = #{userId}
+    </select>
 
 </mapper>
