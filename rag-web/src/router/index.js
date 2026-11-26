@@ -51,10 +51,10 @@ const routes = [
 
       // ---- 系统管理 ----
       {
-        // 部门管理：后端 sys_dept 已有表与接口，页面待补
+        // 部门管理：树形表格 + 增删改（后端 /auth/depts 全套接口）
         path: 'admin/dept',
         name: 'DeptManage',
-        component: () => import('../views/admin/PlaceholderView.vue'),
+        component: () => import('../views/admin/DeptManageView.vue'),
         meta: { title: '部门管理', perm: 'sys:dept:list', admin: true }
       },
       {

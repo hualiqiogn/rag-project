@@ -24,4 +24,30 @@
         order by sort, id
     </select>
 
+    <!-- 管理树：含停用部门（不重新启用就永远进不了列表） -->
+    <select id="selectAllDepts" resultType="com.qidianit.rag.auth.entity.SysDept">
+        select id, parent_id, ancestors, dept_name, sort, leader, phone, email, status, deleted,
+               create_by, create_time, update_by, update_time
+        from sys_dept
+        where deleted = 0
+        order by sort, id
+    </select>
+
+    <!-- 部门下的在职用户数：删除 / 停用部门的前置校验 -->
+    <select id="countUsersByDept" resultType="long">
+        select count(*)
+        from sys_user
+        where dept_id = #{deptId}
+          and deleted = 0
+    </select>
+
+    <!-- 部门移动后修正子孙祖级路径：前缀整体替换，一条 UPDATE，不递归 -->
+    <update id="updateChildAncestors">
+        update sys_dept
+        set ancestors = concat(#{newPrefix}, substring(ancestors, length(#{oldPrefix}) + 1))
+        where deleted = 0
+          and ancestors like concat(#{oldPrefix}, '%')
+          and id != #{deptId}
+    </update>
+
 </mapper>
