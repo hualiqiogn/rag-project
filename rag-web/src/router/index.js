@@ -89,10 +89,10 @@ const routes = [
         meta: { title: '公告管理', perm: 'sys:notice:list', admin: true }
       },
       {
-        // 日志管理：sys_login_log（登录/登出）+ sys_oper_log（后台操作），页面待补
+        // 日志管理：登录日志 + 操作日志双 tab（后端 /auth/logs/*）
         path: 'admin/log',
         name: 'LogManage',
-        component: () => import('../views/admin/PlaceholderView.vue'),
+        component: () => import('../views/admin/LogManageView.vue'),
         meta: { title: '日志管理', perm: 'sys:log:list', admin: true }
       },
 
