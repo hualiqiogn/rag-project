@@ -14,6 +14,7 @@ import com.qidianit.rag.ai.interceptor.UserContext;
 import com.qidianit.rag.ai.mapper.ChatMessageMapper;
 import com.qidianit.rag.ai.service.ChatService;
 import com.qidianit.rag.ai.service.ModelSceneService;
+import com.qidianit.rag.ai.service.QuotaService;
 import com.qidianit.rag.ai.service.RetrievalService;
 import com.qidianit.rag.ai.service.SessionService;
 import com.qidianit.rag.ai.support.AiChatGateway;
@@ -130,6 +131,9 @@ public class ChatServiceImpl implements ChatService {
     /** SSE 事件载荷序列化 */
     private final ObjectMapper objectMapper;
 
+    /** 用量配额：问答入口拦截，超限 429 */
+    private final QuotaService quotaService;
+
     /** 带最近几轮历史进 Prompt：多轮指代（"它""这个"）靠它才解得开 */
     @Value("${rag.chat.history-rounds:5}")
     private int historyRounds;
@@ -143,7 +147,8 @@ public class ChatServiceImpl implements ChatService {
                            IntentClassifier intentClassifier,
                            QueryRewriter queryRewriter,
                            AnswerAuditor auditor,
-                           ObjectMapper objectMapper) {
+                           ObjectMapper objectMapper,
+                           QuotaService quotaService) {
         this.sessionService = sessionService;
         this.sceneService = sceneService;
         this.retrievalService = retrievalService;
@@ -153,6 +158,7 @@ public class ChatServiceImpl implements ChatService {
         this.intentClassifier = intentClassifier;
         this.queryRewriter = queryRewriter;
         this.auditor = auditor;
+        this.quotaService = quotaService;
         this.objectMapper = objectMapper;
     }
 
@@ -462,6 +468,10 @@ public class ChatServiceImpl implements ChatService {
      */
     private PreparedContext prepareContext(String sessionId, Long userId, String question,
                                            Long kbId, Long modelId) {
+        // 配额拦截放最前面：超限的请求连会话都不用查，
+        // 更不该让它跑完检索流水线（向量化是要花钱的）才发现没额度
+        quotaService.checkQuota(userId);
+
         ChatSession session = sessionService.getBySessionId(sessionId, userId);
 
         // 选了模型就先校验：不在 chat 链里 / 已停用，直接 400。

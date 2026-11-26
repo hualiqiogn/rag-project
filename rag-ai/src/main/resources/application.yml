@@ -16,6 +16,14 @@ spring:
       server-addr: 127.0.0.1:8848
       username: nacos
       password: nacos
+  # ---------- Redis（配额高频计数） ----------
+  # ai_quota 表是账本，但"这次调用超没超"不能每次都查库——
+  # INCRBY 一个原子操作搞定读改写，账本按次同步落库
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      password: 123456
 
 # API Key 的 AES-GCM 密钥（Base64，32 字节）
 #

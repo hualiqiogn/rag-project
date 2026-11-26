@@ -6,6 +6,7 @@ import com.qidianit.rag.ai.enums.AiCallStatusEnum;
 import com.qidianit.rag.ai.interceptor.UserContext;
 import com.qidianit.rag.ai.mapper.AiCallLogMapper;
 import com.qidianit.rag.ai.service.AiCallLogService;
+import com.qidianit.rag.ai.service.QuotaService;
 import com.qidianit.rag.ai.support.AiTrace;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,9 +29,11 @@ public class AiCallLogServiceImpl implements AiCallLogService {
     private static final int MAX_ERROR_LENGTH = 500;
 
     private final AiCallLogMapper aiCallLogMapper;
+    private final QuotaService quotaService;
 
-    public AiCallLogServiceImpl(AiCallLogMapper aiCallLogMapper) {
+    public AiCallLogServiceImpl(AiCallLogMapper aiCallLogMapper, QuotaService quotaService) {
         this.aiCallLogMapper = aiCallLogMapper;
+        this.quotaService = quotaService;
     }
 
     /**
@@ -64,6 +67,9 @@ public class AiCallLogServiceImpl implements AiCallLogService {
                     ? AiCallStatusEnum.SUCCESS.getCode() : callLog.getStatus().getCode());
             entity.setErrorMsg(truncate(callLog.getErrorMsg()));
             aiCallLogMapper.insert(entity);
+            // 配额扣减挂在记账上：这里是一切模型调用的必经点，
+            // 聊天/改写/向量化/精排都是真实成本，漏不掉（见 QuotaService 注释）
+            quotaService.charge(entity.getUserId(), entity.getTotalTokens());
         } catch (Exception e) {
             // 记账失败不影响问答：这条日志丢了顶多报表少一行，
             // 要是把异常抛出去，用户看到的是一次"明明答出来了却报错"

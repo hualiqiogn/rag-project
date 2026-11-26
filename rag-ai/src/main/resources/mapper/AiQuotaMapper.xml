@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<!--
+============================================================================
+配额 Mapper（ai_quota，MySQL 主库）
+============================================================================
+一条 upsert 覆盖三种情况：
+  1. 没有记录     → 插入默认行（daily_limit 走列默认值 100000）
+  2. quota_date=今天 → daily_used 累加
+  3. quota_date<今天 → daily_used 重置为本次增量（跨天自动归零的落库实现）
+total_used 三种情况都累加——它是"这台系统一共烧了多少 token"的报表口径。
+============================================================================
+-->
+<mapper namespace="com.qidianit.rag.ai.mapper.AiQuotaMapper">
+
+    <update id="charge">
+        insert into ai_quota (user_id, quota_date, daily_used, total_used)
+        values (#{userId}, curdate(), #{tokens}, #{tokens})
+        on duplicate key update
+            total_used = total_used + values(total_used),
+            daily_used = if(quota_date = values(quota_date),
+                            daily_used + values(daily_used), values(daily_used)),
+            quota_date = values(quota_date)
+    </update>
+</mapper>
