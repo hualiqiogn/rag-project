@@ -27,6 +27,11 @@ spring:
 rag:
   crypto:
     aes-key: ${RAG_AES_KEY:k9Xh2mQpL4vR7tYz1aB3cD5eF7gH9iJ0kL2mN4oP6qR=}
+  # ---------- 内部开放接口（MCP 数据源） ----------
+  # mcp-server 调 /ai/internal/** 时必须带的对称密钥，两边配置必须一致；
+  # 留空 = 内部接口整体禁用（503），防止忘了配密钥就把检索裸奔到内网外
+  internal:
+    key: ${RAG_INTERNAL_KEY:internal-dev-key-2026}
   # ---------- 对话生成（正式环境在 Nacos rag-ai-dev.yml 里覆盖） ----------
   chat:
     history-rounds: 5        # 拼 Prompt 带最近几轮历史（一轮 = 用户 + 助手两条）

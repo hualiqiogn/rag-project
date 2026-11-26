@@ -16,3 +16,29 @@ spring:
       server-addr: 127.0.0.1:8848
       username: nacos
       password: nacos
+  ai:
+    mcp:
+      server:
+        # 工具清单里对外显示的服务名，调用日志（mcp_call_log.server_name）用它
+        name: rag-knowledge-server
+        version: 1.0.0
+        enabled: true
+        # 传输协议：WebMVC SSE——GET /sse 建立事件流，POST /mcp/message 收消息。
+        # Claude Desktop 等客户端配 "SSE" 类型、地址 http://localhost:8085/sse 即可
+
+# ---------- 服务间调用（rag-ai 内部检索接口） ----------
+rag:
+  ai:
+    # 直连地址：内部接口不过网关（没有用户态），多实例部署时改成内网 vip
+    base-url: http://localhost:8083
+  # 与 rag-ai 的 rag.internal.key 保持一致；留空则 rag-ai 侧直接 401
+  internal:
+    key: ${RAG_INTERNAL_KEY:internal-dev-key-2026}
+
+feign:
+  client:
+    config:
+      default:
+        # 超时实际值以 AiFeignConfig 的 Request.Options Bean 为准（依据写在数值旁边）
+        connect-timeout: 2000
+        read-timeout: 15000

@@ -30,6 +30,25 @@
             <groupId>com.alibaba.cloud</groupId>
             <artifactId>spring-cloud-starter-alibaba-nacos-discovery</artifactId>
         </dependency>
+        <!-- MCP Server（WebMVC SSE 传输）：/sse 建立事件流 + /mcp/message 收消息；
+             版本由父 pom 的 spring-ai-bom 1.1.0 管理，本地仓库已缓存 -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-mcp-server-webmvc</artifactId>
+        </dependency>
+        <!-- 服务间调用：mcp-server → rag-ai 的内部检索接口。
+             项目里唯一的一处 OpenFeign，用它是因为调用方无库、纯转发，
+             Feign 的"声明式接口 + 可配置超时重试"正好匹配这种薄客户端 -->
+        <dependency>
+            <groupId>org.springframework.cloud</groupId>
+            <artifactId>spring-cloud-starter-openfeign</artifactId>
+        </dependency>
+        <!-- lombok：版本由 Spring Boot BOM 管理；@Data 生成的 getter/setter 供 Feign 的 Jackson 编解码用 -->
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <scope>provided</scope>
+        </dependency>
     </dependencies>
 
     <build>

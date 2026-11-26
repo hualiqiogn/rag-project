@@ -33,6 +33,7 @@ import java.util.Set;
  *
  * @author 戴着假发的程序员
  */
+@Component
 public class IntentClassifier {
 
     private static final Logger log = LoggerFactory.getLogger(IntentClassifier.class);
