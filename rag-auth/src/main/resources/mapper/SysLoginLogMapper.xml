@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<!--
+============================================================================
+登录日志 Mapper（sys_login_log，MySQL 主库）
+============================================================================
+查询不带 deleted 列：日志表是追加型数据，不做逻辑删除——
+删日志等于改历史，审计场景里是红线。
+============================================================================
+-->
+<mapper namespace="com.qidianit.rag.auth.mapper.SysLoginLogMapper">
+
+    <resultMap id="LoginLogMap" type="com.qidianit.rag.auth.entity.SysLoginLog">
+        <id column="id" property="id"/>
+        <result column="user_id" property="userId"/>
+        <result column="username" property="username"/>
+        <result column="ip" property="ip"/>
+        <result column="location" property="location"/>
+        <result column="browser" property="browser"/>
+        <result column="os" property="os"/>
+        <result column="login_status" property="loginStatus"/>
+        <result column="msg" property="msg"/>
+        <result column="login_time" property="loginTime"/>
+    </resultMap>
+
+    <select id="selectLoginLogPage" resultMap="LoginLogMap">
+        select id, user_id, username, ip, location, browser, os, login_status, msg, login_time
+        from sys_login_log
+        <where>
+            <if test="username != null and username != ''">
+                and username like concat('%', #{username}, '%')
+            </if>
+            <if test="status != null">
+                and login_status = #{status}
+            </if>
+        </where>
+        order by login_time desc
+    </select>
+</mapper>

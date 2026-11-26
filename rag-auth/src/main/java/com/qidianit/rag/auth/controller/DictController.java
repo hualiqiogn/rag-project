@@ -1,6 +1,8 @@
 package com.qidianit.rag.auth.controller;
 
 import com.qidianit.rag.api.common.PageResult;
+import com.qidianit.rag.auth.annotation.OperLog;
+import com.qidianit.rag.auth.enums.OperTypeEnum;
 import com.qidianit.rag.auth.dto.DictItemRequest;
 import com.qidianit.rag.auth.dto.DictTypeRequest;
 import com.qidianit.rag.auth.service.DictService;
@@ -58,12 +60,14 @@ public class DictController {
         return R.ok(dictService.pageTypes(pageNum, pageSize, keyword));
     }
 
+    @OperLog(value = "新增字典类型", businessType = OperTypeEnum.INSERT)
     @PostMapping("/types")
     public R<DictTypeVO> createType(@RequestBody @Valid DictTypeRequest req,
                                     @RequestHeader(value = "X-User-Id", required = false) Long userId) {
         return R.ok(dictService.createType(req, requireLogin(userId)));
     }
 
+    @OperLog(value = "修改字典类型", businessType = OperTypeEnum.UPDATE)
     @PutMapping("/types/{id}")
     public R<DictTypeVO> updateType(@PathVariable Long id,
                                     @RequestBody @Valid DictTypeRequest req,
@@ -71,6 +75,7 @@ public class DictController {
         return R.ok(dictService.updateType(id, req, requireLogin(userId)));
     }
 
+    @OperLog(value = "删除字典类型", businessType = OperTypeEnum.DELETE)
     @DeleteMapping("/types/{id}")
     public R<Void> deleteType(@PathVariable Long id) {
         dictService.deleteType(id);
@@ -87,12 +92,14 @@ public class DictController {
         return R.ok(dictService.pageItems(pageNum, pageSize, dictType, keyword));
     }
 
+    @OperLog(value = "新增字典项", businessType = OperTypeEnum.INSERT)
     @PostMapping("/items")
     public R<DictItemVO> createItem(@RequestBody @Valid DictItemRequest req,
                                     @RequestHeader(value = "X-User-Id", required = false) Long userId) {
         return R.ok(dictService.createItem(req, requireLogin(userId)));
     }
 
+    @OperLog(value = "修改字典项", businessType = OperTypeEnum.UPDATE)
     @PutMapping("/items/{id}")
     public R<DictItemVO> updateItem(@PathVariable Long id,
                                     @RequestBody @Valid DictItemRequest req,
@@ -100,6 +107,7 @@ public class DictController {
         return R.ok(dictService.updateItem(id, req, requireLogin(userId)));
     }
 
+    @OperLog(value = "删除字典项", businessType = OperTypeEnum.DELETE)
     @DeleteMapping("/items/{id}")
     public R<Void> deleteItem(@PathVariable Long id) {
         dictService.deleteItem(id);

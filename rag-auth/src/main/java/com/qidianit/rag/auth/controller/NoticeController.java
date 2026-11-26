@@ -1,6 +1,8 @@
 package com.qidianit.rag.auth.controller;
 
 import com.qidianit.rag.api.common.PageResult;
+import com.qidianit.rag.auth.annotation.OperLog;
+import com.qidianit.rag.auth.enums.OperTypeEnum;
 import com.qidianit.rag.auth.dto.NoticeRequest;
 import com.qidianit.rag.auth.service.NoticeService;
 import com.qidianit.rag.auth.vo.NoticeVO;
@@ -78,13 +80,15 @@ public class NoticeController {
         return R.ok(noticeService.detail(id));
     }
 
-    @PostMapping
+    @OperLog(value = "新增公告", businessType = OperTypeEnum.INSERT)
+@PostMapping
     public R<NoticeVO> create(@RequestBody @Valid NoticeRequest req,
                               @RequestHeader(value = "X-User-Id", required = false) Long userId) {
         return R.ok(noticeService.create(req, requireLogin(userId)));
     }
 
-    @PutMapping("/{id}")
+    @OperLog(value = "修改公告", businessType = OperTypeEnum.UPDATE)
+@PutMapping("/{id}")
     public R<NoticeVO> update(@PathVariable Long id,
                               @RequestBody @Valid NoticeRequest req,
                               @RequestHeader(value = "X-User-Id", required = false) Long userId) {
@@ -96,7 +100,8 @@ public class NoticeController {
      *
      * @param value 1 发布，2 下线（用小写下划线参数名会和库字段混淆，这里用 value）
      */
-    @PutMapping("/{id}/status")
+    @OperLog(value = "发布/下线公告", businessType = OperTypeEnum.UPDATE)
+@PutMapping("/{id}/status")
     public R<NoticeVO> changeStatus(@PathVariable Long id,
                                     @RequestParam Integer value,
                                     @RequestHeader(value = "X-User-Id", required = false) Long userId) {
@@ -104,6 +109,7 @@ public class NoticeController {
     }
 
     @DeleteMapping("/{id}")
+@OperLog(value = "删除公告", businessType = OperTypeEnum.DELETE)
     public R<Void> delete(@PathVariable Long id) {
         noticeService.delete(id);
         return R.ok();

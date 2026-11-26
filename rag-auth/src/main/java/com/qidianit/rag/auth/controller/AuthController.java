@@ -48,7 +48,7 @@ public class AuthController {
 
     @PostMapping("/login")
     public R<LoginVO> login(@RequestBody @Valid LoginRequest req, HttpServletRequest http) {
-        return R.ok(authService.login(req, clientIp(http)));
+        return R.ok(authService.login(req, clientIp(http), http.getHeader("User-Agent")));
     }
 
     /**

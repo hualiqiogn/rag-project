@@ -1,5 +1,7 @@
 package com.qidianit.rag.auth.controller;
 
+import com.qidianit.rag.auth.annotation.OperLog;
+import com.qidianit.rag.auth.enums.OperTypeEnum;
 import com.qidianit.rag.auth.dto.MenuRequest;
 import com.qidianit.rag.auth.service.MenuService;
 import com.qidianit.rag.auth.vo.MenuTreeVO;
@@ -58,6 +60,7 @@ public class MenuController {
      * <p>{@code X-User-Id} 由网关验签后写入，仅用作 create_by 记录痕迹；
      * 直接访问 8081 绕过网关时拿不到该头，操作会被拒绝。
      */
+    @OperLog(value = "新增菜单", businessType = OperTypeEnum.INSERT)
     @PostMapping
     public R<MenuTreeVO> create(@RequestBody @Valid MenuRequest req,
                                 @RequestHeader(value = "X-User-Id", required = false) Long userId) {
@@ -67,6 +70,7 @@ public class MenuController {
         return R.ok(menuService.createMenu(req, userId));
     }
 
+    @OperLog(value = "修改菜单", businessType = OperTypeEnum.UPDATE)
     @PutMapping("/{id}")
     public R<MenuTreeVO> update(@PathVariable Long id,
                                 @RequestBody @Valid MenuRequest req,
@@ -77,6 +81,7 @@ public class MenuController {
         return R.ok(menuService.updateMenu(id, req, userId));
     }
 
+    @OperLog(value = "删除菜单", businessType = OperTypeEnum.DELETE)
     @DeleteMapping("/{id}")
     public R<Void> delete(@PathVariable Long id) {
         menuService.deleteMenu(id);

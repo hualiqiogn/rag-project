@@ -31,12 +31,14 @@ public interface AuthService {
      *
      * <p>校验顺序固定：查用户 → 是否禁用 → 是否锁定 → 密码是否正确 → 角色是否为空。
      * 失败时抛 {@code BizException}，由全局异常处理器转成统一响应体。
+     * 无论成败，都会写一条 {@code sys_login_log}（失败也要记，排查撞库看的是失败记录）。
      *
-     * @param req 登录请求（用户名 + 明文密码），已通过 {@code @Valid} 校验
-     * @param ip  客户端真实 IP，只用于日志与登录痕迹，不参与鉴权判断
+     * @param req       登录请求（用户名 + 明文密码），已通过 {@code @Valid} 校验
+     * @param ip        客户端真实 IP，只用于日志与登录痕迹，不参与鉴权判断
+     * @param userAgent 浏览器 UA 原文，日志里粗解析出浏览器与操作系统
      * @return 登录成功信息：Token、角色、权限点、菜单树
      */
-    LoginVO login(LoginRequest req, String ip);
+    LoginVO login(LoginRequest req, String ip, String userAgent);
 
     /**
      * 查询当前登录用户

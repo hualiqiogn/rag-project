@@ -1,6 +1,8 @@
 package com.qidianit.rag.auth.controller;
 
 import com.qidianit.rag.api.common.PageResult;
+import com.qidianit.rag.auth.annotation.OperLog;
+import com.qidianit.rag.auth.enums.OperTypeEnum;
 import com.qidianit.rag.auth.dto.PasswordRequest;
 import com.qidianit.rag.auth.dto.ProfileRequest;
 import com.qidianit.rag.auth.dto.UserCreateRequest;
@@ -81,12 +83,14 @@ public class UserController {
         return R.ok(userService.detail(id));
     }
 
+    @OperLog(value = "新增用户", businessType = OperTypeEnum.INSERT)
     @PostMapping("/users")
     public R<Long> create(@RequestBody @Valid UserCreateRequest req,
                           @RequestHeader(value = "X-User-Id", required = false) Long operatorId) {
         return R.ok(userService.create(req, requireOperator(operatorId)));
     }
 
+    @OperLog(value = "修改用户", businessType = OperTypeEnum.UPDATE)
     @PutMapping("/users/{id}")
     public R<Void> update(@PathVariable Long id, @RequestBody @Valid UserUpdateRequest req,
                           @RequestHeader(value = "X-User-Id", required = false) Long operatorId) {
@@ -100,6 +104,7 @@ public class UserController {
      * <p>没有旧密码——管理员本来也不知道。这条能被滥用的前提是拿到了管理员 Token，
      * 所以真正的防线在网关鉴权，不在这个接口本身。
      */
+    @OperLog(value = "重置密码", businessType = OperTypeEnum.UPDATE)
     @PutMapping("/users/{id}/password")
     public R<Void> resetPassword(@PathVariable Long id, @RequestBody @Valid PasswordRequest req,
                                  @RequestHeader(value = "X-User-Id", required = false) Long operatorId) {
@@ -107,6 +112,7 @@ public class UserController {
         return R.ok();
     }
 
+    @OperLog(value = "启停用户", businessType = OperTypeEnum.UPDATE)
     @PutMapping("/users/{id}/status")
     public R<Void> changeStatus(@PathVariable Long id, @RequestParam Integer status,
                                 @RequestHeader(value = "X-User-Id", required = false) Long operatorId) {
@@ -114,6 +120,7 @@ public class UserController {
         return R.ok();
     }
 
+    @OperLog(value = "删除用户", businessType = OperTypeEnum.DELETE)
     @DeleteMapping("/users/{id}")
     public R<Void> remove(@PathVariable Long id,
                           @RequestHeader(value = "X-User-Id", required = false) Long operatorId) {
@@ -142,6 +149,7 @@ public class UserController {
      *
      * <p>前台注册用户调这条会被拒绝——他们的角色由注册流程绑定，不手工分配。
      */
+    @OperLog(value = "分配角色", businessType = OperTypeEnum.UPDATE)
     @PutMapping("/users/{id}/roles")
     public R<Void> assignUserRoles(@PathVariable Long id, @RequestBody List<Long> roleIds) {
         roleService.assignRolesToUser(id, roleIds);

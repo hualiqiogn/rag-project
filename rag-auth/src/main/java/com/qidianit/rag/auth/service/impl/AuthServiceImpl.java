@@ -3,12 +3,14 @@ package com.qidianit.rag.auth.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.qidianit.rag.auth.dto.LoginRequest;
+import com.qidianit.rag.auth.entity.SysLoginLog;
 import com.qidianit.rag.auth.entity.SysMenu;
 import com.qidianit.rag.auth.entity.SysUser;
 import com.qidianit.rag.auth.mapper.SysMenuMapper;
 import com.qidianit.rag.auth.mapper.SysUserMapper;
 import com.qidianit.rag.auth.service.AuthService;
 import com.qidianit.rag.auth.service.PasswordService;
+import com.qidianit.rag.auth.service.SysLogService;
 import com.qidianit.rag.auth.vo.LoginVO;
 import com.qidianit.rag.auth.vo.MenuVO;
 import com.qidianit.rag.common.exception.BizException;
@@ -50,6 +52,12 @@ public class AuthServiceImpl implements AuthService {
     private final SysMenuMapper menuMapper;
     private final PasswordService passwordService;
     private final JwtTemplate jwtTemplate;
+    private final SysLogService sysLogService;
+
+    /** 登录日志：成功 */
+    private static final int LOGIN_SUCCESS = 0;
+    /** 登录日志：失败 */
+    private static final int LOGIN_FAIL = 1;
 
     /** 连续失败几次锁定 */
     private final int maxLoginFail;
@@ -62,6 +70,7 @@ public class AuthServiceImpl implements AuthService {
                            SysMenuMapper menuMapper,
                            PasswordService passwordService,
                            JwtTemplate jwtTemplate,
+                           SysLogService sysLogService,
                            @Value("${rag.auth.max-login-fail:5}") int maxLoginFail,
                            @Value("${rag.auth.lock-minutes:15}") int lockMinutes,
                            @Value("${jwt.expire-millis:7200000}") long expireMillis) {
@@ -69,6 +78,7 @@ public class AuthServiceImpl implements AuthService {
         this.menuMapper = menuMapper;
         this.passwordService = passwordService;
         this.jwtTemplate = jwtTemplate;
+        this.sysLogService = sysLogService;
         this.maxLoginFail = maxLoginFail;
         this.lockMinutes = lockMinutes;
         this.expireMillis = expireMillis;
@@ -85,8 +95,36 @@ public class AuthServiceImpl implements AuthService {
      * 再去撞库。安全与体验冲突时，这里选安全。
      */
     @Override
-    @Transactional(rollbackFor = Exception.class)
-    public LoginVO login(LoginRequest req, String ip) {
+    public LoginVO login(LoginRequest req, String ip, String userAgent) {
+        // 登录日志在 try 外先建：无论成败都要落一行，
+        // 排查撞库看的是失败记录（username + 失败原因），不是成功记录
+        SysLoginLog loginLog = newLoginLog(req.getUsername().trim(), ip, userAgent);
+        try {
+            LoginVO vo = doLogin(req, loginLog);
+            loginLog.setUserId(vo.getUserId());
+            loginLog.setLoginStatus(LOGIN_SUCCESS);
+            loginLog.setMsg("登录成功");
+            sysLogService.recordLogin(loginLog);
+            return vo;
+        } catch (BizException e) {
+            loginLog.setLoginStatus(LOGIN_FAIL);
+            loginLog.setMsg(e.getMessage());
+            sysLogService.recordLogin(loginLog);
+            throw e;
+        }
+    }
+
+    /**
+     * 登录主流程（原 login 逻辑搬家，日志埋点留在包装层）
+     *
+     * <p>把校验逻辑与日志记录分开：校验代码里不用到处写 recordLogin，
+     * "成功失败各记一次"只发生在一处。
+     *
+     * @param req      登录请求
+     * @param loginLog 预构建的日志对象（包装层负责填结果字段）
+     * @return 登录成功信息
+     */
+    private LoginVO doLogin(LoginRequest req, SysLoginLog loginLog) {
         String username = req.getUsername().trim();
 
         SysUser user = userMapper.selectOne(new LambdaQueryWrapper<SysUser>()
@@ -119,7 +157,7 @@ public class AuthServiceImpl implements AuthService {
                 .set(SysUser::getLoginFailCount, 0)
                 .set(SysUser::getLockUntil, null)
                 .set(SysUser::getLastLoginTime, now)
-                .set(SysUser::getLastLoginIp, ip));
+                .set(SysUser::getLastLoginIp, loginLog.getIp()));
 
         List<String> roles = userMapper.selectRoleKeysByUserId(user.getId());
         if (roles.isEmpty()) {
@@ -127,13 +165,54 @@ public class AuthServiceImpl implements AuthService {
         }
 
         String token = jwtTemplate.create(user.getId(), user.getUsername(), roles);
-        log.info("登录成功 userId={} username={} roles={} ip={}", user.getId(), username, roles, ip);
+        log.info("登录成功 userId={} username={} roles={} ip={}", user.getId(), username, roles, loginLog.getIp());
         return buildVO(user, token, roles);
     }
 
     /**
      * 密码错误处理：累加失败次数，达到阈值锁定
      */
+    /**
+     * 构建登录日志骨架：账号 / IP / UA 粗解析，结果字段由调用方补
+     *
+     * @param username  登录账号
+     * @param ip        客户端 IP
+     * @param userAgent 浏览器 UA 原文，可为 null
+     * @return 日志对象
+     */
+    private SysLoginLog newLoginLog(String username, String ip, String userAgent) {
+        SysLoginLog loginLog = new SysLoginLog();
+        loginLog.setUsername(username);
+        loginLog.setIp(ip);
+        loginLog.setLoginStatus(LOGIN_FAIL);
+        if (!StringUtils.hasText(userAgent)) {
+            return loginLog;
+        }
+        // UA 粗解析：登录日志要的是"大概什么浏览器什么系统"，不是精确版本
+        String ua = userAgent.toLowerCase();
+        if (ua.contains("edg")) {
+            loginLog.setBrowser("Edge");
+        } else if (ua.contains("chrome")) {
+            loginLog.setBrowser("Chrome");
+        } else if (ua.contains("firefox")) {
+            loginLog.setBrowser("Firefox");
+        } else if (ua.contains("safari")) {
+            loginLog.setBrowser("Safari");
+        }
+        if (ua.contains("windows")) {
+            loginLog.setOs("Windows");
+        } else if (ua.contains("mac os")) {
+            loginLog.setOs("macOS");
+        } else if (ua.contains("linux")) {
+            loginLog.setOs("Linux");
+        } else if (ua.contains("android")) {
+            loginLog.setOs("Android");
+        } else if (ua.contains("iphone") || ua.contains("ipad")) {
+            loginLog.setOs("iOS");
+        }
+        return loginLog;
+    }
+
     private void handleLoginFail(SysUser user, LocalDateTime now) {
         int fail = (user.getLoginFailCount() == null ? 0 : user.getLoginFailCount()) + 1;
 

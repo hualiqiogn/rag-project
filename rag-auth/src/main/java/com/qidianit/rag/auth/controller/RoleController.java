@@ -1,6 +1,8 @@
 package com.qidianit.rag.auth.controller;
 
 import com.qidianit.rag.api.common.PageResult;
+import com.qidianit.rag.auth.annotation.OperLog;
+import com.qidianit.rag.auth.enums.OperTypeEnum;
 import com.qidianit.rag.auth.dto.RoleRequest;
 import com.qidianit.rag.auth.service.RoleService;
 import com.qidianit.rag.auth.vo.RoleVO;
@@ -76,6 +78,7 @@ public class RoleController {
      * <p>{@code X-User-Id} 由网关验签后写入，仅用作 create_by 记录痕迹；
      * 直接访问 8081 绕过网关时拿不到该头，操作会被拒绝。
      */
+    @OperLog(value = "新增角色", businessType = OperTypeEnum.INSERT)
     @PostMapping("/roles")
     public R<RoleVO> create(@RequestBody @Valid RoleRequest req,
                             @RequestHeader(value = "X-User-Id", required = false) Long userId) {
@@ -85,6 +88,7 @@ public class RoleController {
         return R.ok(roleService.createRole(req, userId));
     }
 
+    @OperLog(value = "修改角色", businessType = OperTypeEnum.UPDATE)
     @PutMapping("/roles/{id}")
     public R<RoleVO> update(@PathVariable Long id,
                             @RequestBody @Valid RoleRequest req,
@@ -95,6 +99,7 @@ public class RoleController {
         return R.ok(roleService.updateRole(id, req, userId));
     }
 
+    @OperLog(value = "删除角色", businessType = OperTypeEnum.DELETE)
     @DeleteMapping("/roles/{id}")
     public R<Void> delete(@PathVariable Long id) {
         roleService.deleteRole(id);
@@ -113,6 +118,7 @@ public class RoleController {
      * 不做"增量 diff"——diff 逻辑写在前端或后端都容易漏场景，
      * 关联表数据量小，全删全插最简单也最不容易错。
      */
+    @OperLog(value = "分配菜单", businessType = OperTypeEnum.UPDATE)
     @PutMapping("/roles/{id}/menus")
     public R<Void> assignMenus(@PathVariable Long id, @RequestBody List<Long> menuIds) {
         roleService.assignMenus(id, menuIds);
