@@ -148,8 +148,14 @@ public class RetrievalServiceImpl implements RetrievalService {
      */
     @Override
     public RetrievalResult listRelevantChunkWithTrace(String query, String originalQuestion, Long kbId) {
-        // 场景里排第一的就是建库时用的那个模型；换模型必须重建索引，这里不替用户决定
-        AiModel embedModel = modelRouter.candidates(SceneTypeEnum.EMBEDDING).get(0);
+        // 场景里排第一的就是建库时用的那个模型；换模型必须重建索引，这里不替用户决定。
+        // 场景被清空/所有向量模型停用时会拿到空列表：给出明确配置错误，
+        // 而不是让 get(0) 抛 IndexOutOfBounds 被外层兜成含糊的"检索服务不可用"。
+        List<AiModel> candidates = modelRouter.candidates(SceneTypeEnum.EMBEDDING);
+        if (candidates.isEmpty()) {
+            throw new BizException(500, "向量模型未配置：请在场景管理中为 embedding 场景绑定并启用一个模型");
+        }
+        AiModel embedModel = candidates.get(0);
         long start = System.currentTimeMillis();
 
         RetrievalTraceVO trace = new RetrievalTraceVO();

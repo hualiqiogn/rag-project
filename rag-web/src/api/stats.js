@@ -29,3 +29,33 @@ export function getTrend(days) {
 export function getSceneShare() {
   return request.get('/ai/stats/scene-share')
 }
+
+/**
+ * 无答案问题 TOP：用户反复问、库里查不到的问题清单
+ *
+ * @param {number} limit 条数，默认 20
+ */
+export function getNoAnswerTop(limit) {
+  return request.get('/ai/stats/no-answer-top', { params: { limit } })
+}
+
+/**
+ * 模型用量明细：调用数 / 失败数 / token / 平均耗时
+ */
+export function getModelStats() {
+  return request.get('/ai/stats/models')
+}
+
+/**
+ * 会话活跃度（近 30 天，缺失日期后端已补零）
+ */
+export function getSessionStats() {
+  return request.get('/ai/stats/sessions')
+}
+
+/**
+ * 场景 x 模型用量明细（token 降序）
+ */
+export function getSceneStats() {
+  return request.get('/ai/stats/scenes')
+}

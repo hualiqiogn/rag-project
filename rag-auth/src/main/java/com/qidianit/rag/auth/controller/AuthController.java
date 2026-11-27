@@ -1,6 +1,7 @@
 package com.qidianit.rag.auth.controller;
 
 import com.qidianit.rag.auth.dto.LoginRequest;
+import com.qidianit.rag.auth.dto.RefreshTokenRequest;
 import com.qidianit.rag.auth.dto.RegisterRequest;
 import com.qidianit.rag.auth.service.AuthService;
 import com.qidianit.rag.auth.service.UserService;
@@ -25,6 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
  *   <li>{@code POST /auth/login}    —— 白名单放行，不需要 Token；</li>
  *   <li>{@code POST /auth/register} —— 白名单放行，<b>前台用户自助注册的唯一入口</b>；</li>
  *   <li>{@code GET  /auth/me}       —— 前端刷新后恢复用户状态，需要 Token；</li>
+ *   <li>{@code POST /auth/refresh}  —— 白名单放行，用 refresh token 换一对新令牌；</li>
  *   <li>{@code POST /auth/logout}   —— 教学版只返回成功（JWT 无状态，真注销要靠 Redis 黑名单）。</li>
  * </ul>
  *
@@ -78,6 +80,17 @@ public class AuthController {
             throw new BizException(401, "未登录或令牌缺失");
         }
         return R.ok(authService.currentUser(userId));
+    }
+
+    /**
+     * 刷新令牌换新的访问令牌
+     *
+     * <p>access token 过期后前端静默调用，用户无感。刷新令牌带 type=refresh，
+     * 网关天然拒绝它访问业务接口（"/auth/refresh" 在白名单里，不验签也能到）。
+     */
+    @PostMapping("/refresh")
+    public R<LoginVO> refresh(@Valid @RequestBody RefreshTokenRequest req) {
+        return R.ok(authService.refresh(req.getRefreshToken()));
     }
 
     @PostMapping("/logout")

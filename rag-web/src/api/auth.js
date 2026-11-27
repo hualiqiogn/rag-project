@@ -18,6 +18,17 @@ export function getMe() {
 }
 
 /**
+ * 刷新令牌换新的 access/refresh 令牌
+ *
+ * 网关白名单放行，不需要 Authorization。调用方在 api/request.js 里，
+ * 这里只做接口定义，避免每个业务页面各写一套续期逻辑。
+ */
+export function refreshAccessToken(refreshToken) {
+  // _skipAuthRefresh：响应拦截器据此不再尝试二次刷新，避免 refresh 失败时自己递归自己
+  return request.post('/auth/refresh', { refreshToken }, { _skipAuthRefresh: true })
+}
+
+/**
  * 前台自助注册
  *
  * 请求体只有账号、密码、昵称、邮箱、手机号——类型和角色由服务端决定，

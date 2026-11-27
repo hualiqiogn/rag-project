@@ -1,7 +1,7 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import router from '../router'
-import request from './request'
+import request, { refreshAccessTokenForStream } from './request'
 
 /**
  * AI 问答接口
@@ -124,7 +124,7 @@ export function submitFeedback(data) {
  * @returns {Promise<void>} 流正常结束 resolve；网络/HTTP 错误 reject
  *          （AbortError 原样向上抛，调用方据此区分"已停止"与"失败"）
  */
-export async function chatStream(params, handlers = {}, signal) {
+export async function chatStream(params, handlers = {}, signal, retried = false) {
   const query = new URLSearchParams()
   query.set('sessionId', params.sessionId)
   query.set('question', params.question)
@@ -140,6 +140,17 @@ export async function chatStream(params, handlers = {}, signal) {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     signal
   })
+
+  if (resp.status === 401 && !retried) {
+    // fetch 不走 axios 拦截器：SSE 建连 401 时走同一套续期逻辑并重放一次。
+    // retried 保证刷新后仍 401 时直接落到下面的登出分支，不会无限重试。
+    try {
+      await refreshAccessTokenForStream()
+      return chatStream(params, handlers, signal, true)
+    } catch {
+      throw new Error('登录已过期，请重新登录')
+    }
+  }
 
   if (!resp.ok) {
     // 后端错误统一是 R{code,msg}；SSE 建立失败也要给人话

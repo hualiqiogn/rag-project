@@ -35,7 +35,10 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
 
     /**
      * 白名单从配置读取（Nacos: rag.security.whitelist），改完刷新即生效，不用改代码
-     * 默认值兜底，保证没导入配置时也能登录
+     *
+     * <p>默认值必须包含 /api/auth/refresh：access token 过期后浏览器已无有效凭证，
+     * 刷新请求不可能带 Authorization 通过网关，只能走白名单。
+     * 若 Nacos 单独配了 rag.security.whitelist，请同步把该路径加进去。
      */
     private final List<String> whiteList;
 
@@ -43,7 +46,7 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
     private final ObjectMapper objectMapper;
 
     public JwtAuthFilter(JwtTemplate jwtTemplate, ObjectMapper objectMapper,
-                         @Value("${rag.security.whitelist:/api/auth/login,/api/auth/register,/api/auth/captcha}")
+                         @Value("${rag.security.whitelist:/api/auth/login,/api/auth/register,/api/auth/captcha,/api/auth/refresh}")
                          List<String> whiteList) {
         this.jwtTemplate = jwtTemplate;
         this.objectMapper = objectMapper;
@@ -87,6 +90,13 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
             claims = jwtTemplate.parse(auth.substring(7));
         } catch (Exception e) {
             return unauthorized(exchange, "令牌无效或已过期");
+        }
+
+        // 4.1 刷新令牌不能当访问令牌用：它有效期长得多，放行等于把短 token 的优势抹掉。
+        //     老 token 没有 type 字段（升级前的存量），兼容放行，重新登录后自然带上 type。
+        String tokenType = claims.get("type", String.class);
+        if (JwtTemplate.TYPE_REFRESH.equals(tokenType)) {
+            return unauthorized(exchange, "刷新令牌不能访问业务接口");
         }
 
         // 5. 身份透传给下游服务（基于已清洗的请求，只写验签出来的身份）

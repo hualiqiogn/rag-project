@@ -3,9 +3,12 @@ package com.qidianit.rag.ai.service.impl;
 import com.qidianit.rag.ai.enums.SceneTypeEnum;
 import com.qidianit.rag.ai.mapper.StatsMapper;
 import com.qidianit.rag.ai.service.StatsService;
+import com.qidianit.rag.ai.vo.ModelStatsVO;
 import com.qidianit.rag.ai.vo.OverviewVO;
 import com.qidianit.rag.ai.vo.NoAnswerVO;
 import com.qidianit.rag.ai.vo.SceneShareVO;
+import com.qidianit.rag.ai.vo.SceneStatsVO;
+import com.qidianit.rag.ai.vo.SessionStatsVO;
 import com.qidianit.rag.ai.vo.TrendVO;
 import org.springframework.stereotype.Service;
 
@@ -158,6 +161,70 @@ public class StatsServiceImpl implements StatsService {
     public List<NoAnswerVO> noAnswerTop(int limit) {
         int safe = Math.max(1, Math.min(limit, MAX_NO_ANSWER_LIMIT));
         return statsMapper.listNoAnswerTop(safe);
+    }
+
+    /**
+     * 模型用量明细：SQL 已聚合，这里只做空值兜底
+     *
+     * @return 调用数降序
+     */
+    @Override
+    public List<ModelStatsVO> modelStats() {
+        List<ModelStatsVO> list = statsMapper.listModelStats();
+        for (ModelStatsVO item : list) {
+            item.setCalls(item.getCalls() == null ? 0L : item.getCalls());
+            item.setFailCalls(item.getFailCalls() == null ? 0L : item.getFailCalls());
+            item.setTokens(item.getTokens() == null ? 0L : item.getTokens());
+            item.setAvgCostMillis(item.getAvgCostMillis() == null ? 0L : item.getAvgCostMillis());
+        }
+        return list;
+    }
+
+    /**
+     * 会话活跃度：近 30 天，缺失日期补零（与 trend 同一口径）
+     *
+     * @return 日期升序
+     */
+    @Override
+    public List<SessionStatsVO> sessionStats() {
+        int safeDays = 30;
+        LocalDate startDate = LocalDate.now().minusDays(safeDays - 1L);
+        Map<String, SessionStatsVO> byDate = new HashMap<>(safeDays * 2);
+        for (SessionStatsVO row : statsMapper.listSessionStats(startDate.atStartOfDay())) {
+            byDate.put(row.getDate(), row);
+        }
+        List<SessionStatsVO> result = new ArrayList<>(safeDays);
+        for (int i = 0; i < safeDays; i++) {
+            String date = startDate.plusDays(i).format(DATE_FORMAT);
+            SessionStatsVO point = byDate.get(date);
+            if (point == null) {
+                point = new SessionStatsVO();
+                point.setDate(date);
+            }
+            point.setNewSessions(point.getNewSessions() == null ? 0L : point.getNewSessions());
+            point.setActiveSessions(point.getActiveSessions() == null ? 0L : point.getActiveSessions());
+            point.setMessages(point.getMessages() == null ? 0L : point.getMessages());
+            result.add(point);
+        }
+        return result;
+    }
+
+    /**
+     * 场景 x 模型用量明细：SQL 已聚合，这里只做空值兜底
+     *
+     * @return token 降序
+     */
+    @Override
+    public List<SceneStatsVO> sceneStats() {
+        List<SceneStatsVO> list = statsMapper.listSceneStats();
+        for (SceneStatsVO item : list) {
+            item.setCalls(item.getCalls() == null ? 0L : item.getCalls());
+            item.setTokens(item.getTokens() == null ? 0L : item.getTokens());
+            item.setAvgCostMillis(item.getAvgCostMillis() == null ? 0L : item.getAvgCostMillis());
+            SceneTypeEnum scene = SceneTypeEnum.of(item.getScene());
+            item.setSceneName(scene == null ? item.getScene() : scene.getLabel());
+        }
+        return list;
     }
 
     /**

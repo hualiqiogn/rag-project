@@ -1,8 +1,11 @@
 package com.qidianit.rag.ai.service;
 
+import com.qidianit.rag.ai.vo.ModelStatsVO;
 import com.qidianit.rag.ai.vo.OverviewVO;
 import com.qidianit.rag.ai.vo.NoAnswerVO;
 import com.qidianit.rag.ai.vo.SceneShareVO;
+import com.qidianit.rag.ai.vo.SceneStatsVO;
+import com.qidianit.rag.ai.vo.SessionStatsVO;
 import com.qidianit.rag.ai.vo.TrendVO;
 
 import java.util.List;
@@ -49,4 +52,25 @@ public interface StatsService {
      * @return 按提问次数降序
      */
     List<NoAnswerVO> noAnswerTop(int limit);
+
+    /**
+     * 模型用量明细（调用数降序）
+     *
+     * @return 每个模型的调用数 / 失败数 / token / 平均耗时
+     */
+    List<ModelStatsVO> modelStats();
+
+    /**
+     * 会话活跃度（近 30 天，按天）
+     *
+     * @return 日期升序，缺失日期补零
+     */
+    List<SessionStatsVO> sessionStats();
+
+    /**
+     * 场景 x 模型用量明细
+     *
+     * @return token 降序
+     */
+    List<SceneStatsVO> sceneStats();
 }

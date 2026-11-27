@@ -50,6 +50,18 @@ public interface AuthService {
     LoginVO currentUser(Long userId);
 
     /**
+     * 刷新令牌换新的访问令牌
+     *
+     * <p>刷新令牌验签 + 类型校验 + 用户状态复核（禁用/删除的角色不能续命），
+     * 成功后重新签发 access + refresh——每次刷新都换新的 refresh，
+     * 旧的自然失效，这样令牌泄漏的影响窗口只有一次刷新周期。
+     *
+     * @param refreshToken 登录时下发的刷新令牌
+     * @return 新的登录信息（含新 token / refreshToken）
+     */
+    LoginVO refresh(String refreshToken);
+
+    /**
      * 用户分页查询<b>不在这里</b>
      *
      * <p>它已经迁到 {@code UserService#page}：认证域只负责"你是谁"，

@@ -1,9 +1,12 @@
 package com.qidianit.rag.ai.controller;
 
 import com.qidianit.rag.ai.service.StatsService;
+import com.qidianit.rag.ai.vo.ModelStatsVO;
 import com.qidianit.rag.ai.vo.OverviewVO;
 import com.qidianit.rag.ai.vo.NoAnswerVO;
 import com.qidianit.rag.ai.vo.SceneShareVO;
+import com.qidianit.rag.ai.vo.SceneStatsVO;
+import com.qidianit.rag.ai.vo.SessionStatsVO;
 import com.qidianit.rag.ai.vo.TrendVO;
 import com.qidianit.rag.common.result.R;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -74,5 +77,35 @@ public class StatsController {
     @GetMapping("/no-answer-top")
     public R<List<NoAnswerVO>> noAnswerTop(@RequestParam(defaultValue = "20") int limit) {
         return R.ok(statsService.noAnswerTop(limit));
+    }
+
+    /**
+     * 模型用量明细（按调用数降序）
+     *
+     * @return 每个模型的调用/失败/token/平均耗时
+     */
+    @GetMapping("/models")
+    public R<List<ModelStatsVO>> modelStats() {
+        return R.ok(statsService.modelStats());
+    }
+
+    /**
+     * 会话活跃度（近 30 天按天）
+     *
+     * @return 日期升序，缺失日期补零
+     */
+    @GetMapping("/sessions")
+    public R<List<SessionStatsVO>> sessionStats() {
+        return R.ok(statsService.sessionStats());
+    }
+
+    /**
+     * 场景 x 模型用量明细（按 token 降序）
+     *
+     * @return 场景与模型的交叉统计
+     */
+    @GetMapping("/scenes")
+    public R<List<SceneStatsVO>> sceneStats() {
+        return R.ok(statsService.sceneStats());
     }
 }

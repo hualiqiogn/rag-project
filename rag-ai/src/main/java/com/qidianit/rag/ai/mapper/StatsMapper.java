@@ -1,7 +1,10 @@
 package com.qidianit.rag.ai.mapper;
 
+import com.qidianit.rag.ai.vo.ModelStatsVO;
 import com.qidianit.rag.ai.vo.NoAnswerVO;
 import com.qidianit.rag.ai.vo.SceneShareVO;
+import com.qidianit.rag.ai.vo.SceneStatsVO;
+import com.qidianit.rag.ai.vo.SessionStatsVO;
 import com.qidianit.rag.ai.vo.TopModelVO;
 import com.qidianit.rag.ai.vo.TrendVO;
 import org.apache.ibatis.annotations.Param;
@@ -114,4 +117,26 @@ public interface StatsMapper {
      * @return 按提问次数降序的 TOP 清单
      */
     List<NoAnswerVO> listNoAnswerTop(@Param("limit") int limit);
+
+    /**
+     * 按模型聚合用量（管理页表格用，全部模型）
+     *
+     * @return 调用次数降序
+     */
+    List<ModelStatsVO> listModelStats();
+
+    /**
+     * 按天聚合会话活跃度
+     *
+     * @param start 起始时间
+     * @return 日期升序
+     */
+    List<SessionStatsVO> listSessionStats(@Param("start") LocalDateTime start);
+
+    /**
+     * 按场景 + 模型聚合用量
+     *
+     * @return token 降序
+     */
+    List<SceneStatsVO> listSceneStats();
 }

@@ -7,8 +7,8 @@ import org.apache.ibatis.annotations.Mapper;
 /**
  * MCP 调用日志 Mapper
  *
- * <p>只做 insert，没有查询——账先记下来，报表侧（统计分析）要消费时
- * 再在 StatsMapper 里按口径聚合，不在写入侧预埋查询。
+ * <p>写入侧只 insert；查询侧由 {@code McpToolService} 复用 BaseMapper 的分页与计数，
+ * 不给内部检索接口加任何查询方法，职责边界保持单向。
  *
  * @author 戴着假发的程序员
  */

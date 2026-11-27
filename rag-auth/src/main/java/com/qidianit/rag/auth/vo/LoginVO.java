@@ -20,6 +20,12 @@ public class LoginVO {
     /** JWT，前端存 localStorage，每次请求放 Authorization: Bearer xxx */
     private String token;
 
+    /**
+     * 刷新令牌：只在 /auth/refresh 使用，有效期更长，不能访问业务接口。
+     * access token 过期后前端拿它静默换新，用户无感。
+     */
+    private String refreshToken;
+
     /** 过期秒数，前端可据此做过期提醒（/auth/me 不返回 token，此项为 null） */
     private Long expiresIn;
 

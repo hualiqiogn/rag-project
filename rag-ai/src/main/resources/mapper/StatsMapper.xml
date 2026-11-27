@@ -40,7 +40,7 @@
     <select id="countFailCalls" resultType="long">
         select count(*)
         from ai_call_log
-        where status = 1
+        where call_status = 1
         <if test="start != null">
             and create_time &gt;= #{start}
         </if>
@@ -97,7 +97,7 @@
         select date_format(create_time, '%Y-%m-%d') as date,
                count(*)                             as calls,
                ifnull(sum(total_tokens), 0)         as tokens,
-               sum(case when status = 1 then 1 else 0 end) as failCalls
+               sum(case when call_status = 1 then 1 else 0 end) as failCalls
         from ai_call_log
         where create_time &gt;= #{start}
         group by date_format(create_time, '%Y-%m-%d')
@@ -108,7 +108,7 @@
         select scene,
                ifnull(sum(total_tokens), 0) as tokens,
                count(*)                     as calls,
-               sum(case when status = 1 then 1 else 0 end) as failCalls
+               sum(case when call_status = 1 then 1 else 0 end) as failCalls
         from ai_call_log
         group by scene
         order by tokens desc
@@ -139,6 +139,66 @@
         group by u.content
         order by askCount desc
         limit #{limit}
+    </select>
+
+    <!--
+      模型用量明细：按调用编码聚合。model_code 为 null 的调用（极少数异常路径）
+      归入"未记录"，不丢数据；平均耗时用 case 防除零。
+    -->
+    <select id="listModelStats" resultType="com.qidianit.rag.ai.vo.ModelStatsVO">
+        select ifnull(model_code, '未记录')      as modelCode,
+               count(*)                          as calls,
+               sum(case when call_status = 1 then 1 else 0 end) as failCalls,
+               ifnull(sum(total_tokens), 0)      as tokens,
+               ifnull(avg(cost_time), 0)         as avgCostMillis
+        from ai_call_log
+        group by ifnull(model_code, '未记录')
+        order by calls desc
+    </select>
+
+    <!--
+      会话活跃度：SessionStatsVO.date → 按天聚合。
+      新建会话数取 chat_session.create_time；活跃会话/消息数取 chat_message.create_time。
+      两个维度分开统计再按日期关联，不能用 session 表直接算消息数（老会话的新消息会漏）。
+    -->
+    <select id="listSessionStats" resultType="com.qidianit.rag.ai.vo.SessionStatsVO">
+        select date_format(d.day, '%Y-%m-%d') as date,
+               ifnull(s.newSessions, 0)      as newSessions,
+               ifnull(m.activeSessions, 0)   as activeSessions,
+               ifnull(m.messages, 0)         as messages
+        from (
+            select create_time as day from chat_session where create_time &gt;= #{start}
+            union
+            select create_time as day from chat_message where create_time &gt;= #{start}
+        ) d
+        left join (
+            select date_format(create_time, '%Y-%m-%d') as day, count(*) as newSessions
+            from chat_session
+            where create_time &gt;= #{start} and deleted = 0
+            group by date_format(create_time, '%Y-%m-%d')
+        ) s on date_format(d.day, '%Y-%m-%d') = s.day
+        left join (
+            select date_format(create_time, '%Y-%m-%d') as day,
+                   count(distinct session_id) as activeSessions,
+                   count(*) as messages
+            from chat_message
+            where create_time &gt;= #{start}
+            group by date_format(create_time, '%Y-%m-%d')
+        ) m on date_format(d.day, '%Y-%m-%d') = m.day
+        group by date_format(d.day, '%Y-%m-%d')
+        order by date
+    </select>
+
+    <!-- 场景 x 模型用量：一眼看出降级链把 token 花在哪个模型上 -->
+    <select id="listSceneStats" resultType="com.qidianit.rag.ai.vo.SceneStatsVO">
+        select scene,
+               ifnull(model_code, '未记录') as modelCode,
+               count(*)                     as calls,
+               ifnull(sum(total_tokens), 0) as tokens,
+               ifnull(avg(cost_time), 0)    as avgCostMillis
+        from ai_call_log
+        group by scene, ifnull(model_code, '未记录')
+        order by tokens desc
     </select>
 
 </mapper>

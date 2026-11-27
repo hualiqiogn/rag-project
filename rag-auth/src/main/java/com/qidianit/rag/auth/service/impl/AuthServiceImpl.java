@@ -15,6 +15,7 @@ import com.qidianit.rag.auth.vo.LoginVO;
 import com.qidianit.rag.auth.vo.MenuVO;
 import com.qidianit.rag.common.exception.BizException;
 import com.qidianit.rag.common.jwt.JwtTemplate;
+import io.jsonwebtoken.Claims;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -165,8 +166,64 @@ public class AuthServiceImpl implements AuthService {
         }
 
         String token = jwtTemplate.create(user.getId(), user.getUsername(), roles);
+        String refreshToken = jwtTemplate.createRefresh(user.getId(), user.getUsername(), roles);
         log.info("登录成功 userId={} username={} roles={} ip={}", user.getId(), username, roles, loginLog.getIp());
-        return buildVO(user, token, roles);
+        LoginVO vo = buildVO(user, token, roles);
+        vo.setRefreshToken(refreshToken);
+        return vo;
+    }
+
+    /**
+     * 刷新令牌换新的访问令牌
+     *
+     * <p>验签时强制 type=refresh，防止有人拿 access token 来续命；
+     * 用户状态/角色每次都重查，禁用账号或被撤权的用户不能靠旧 refresh token 继续访问。
+     *
+     * @param refreshToken 登录时下发的刷新令牌
+     * @return 新的登录信息
+     */
+    @Override
+    public LoginVO refresh(String refreshToken) {
+        if (refreshToken == null || refreshToken.isBlank()) {
+            throw new BizException(401, "刷新令牌缺失");
+        }
+        Claims claims;
+        try {
+            claims = jwtTemplate.parseRefresh(refreshToken);
+        } catch (Exception e) {
+            log.warn("刷新令牌无效：{}", e.getMessage());
+            throw new BizException(401, "刷新令牌无效或已过期，请重新登录");
+        }
+
+        Long userId;
+        try {
+            userId = Long.valueOf(claims.getSubject());
+        } catch (NumberFormatException e) {
+            throw new BizException(401, "刷新令牌内容非法");
+        }
+
+        SysUser user = userMapper.selectById(userId);
+        if (user == null || user.getDeleted() != null && user.getDeleted() == 1) {
+            throw new BizException(401, "账号不存在或已被删除");
+        }
+        if (user.getStatus() != null && user.getStatus() == 1) {
+            throw new BizException(403, "账号已被禁用");
+        }
+        LocalDateTime lockUntil = user.getLockUntil();
+        if (lockUntil != null && lockUntil.isAfter(LocalDateTime.now())) {
+            throw new BizException(403, "账号已被锁定，请稍后再试");
+        }
+        List<String> roles = userMapper.selectRoleKeysByUserId(userId);
+        if (roles.isEmpty()) {
+            throw new BizException(403, "该账号尚未分配角色");
+        }
+
+        String newToken = jwtTemplate.create(userId, user.getUsername(), roles);
+        String newRefreshToken = jwtTemplate.createRefresh(userId, user.getUsername(), roles);
+        log.info("令牌刷新成功 userId={}", userId);
+        LoginVO vo = buildVO(user, newToken, roles);
+        vo.setRefreshToken(newRefreshToken);
+        return vo;
     }
 
     /**

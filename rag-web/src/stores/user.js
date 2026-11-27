@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { getMe } from '../api/auth'
 
 const TOKEN_KEY = 'rag_token'
+const REFRESH_KEY = 'rag_refresh_token'
 const PROFILE_KEY = 'rag_profile'
 
 /**
@@ -35,6 +36,7 @@ let profileSynced = false
 export const useUserStore = defineStore('user', {
   state: () => ({
     token: localStorage.getItem(TOKEN_KEY) || '',
+    refreshToken: localStorage.getItem(REFRESH_KEY) || '',
     profile: JSON.parse(localStorage.getItem(PROFILE_KEY) || 'null')
   }),
 
@@ -76,21 +78,43 @@ export const useUserStore = defineStore('user', {
       return this.profile
     },
 
-    /** 登录成功后写入 Token 与用户信息 */
+    /** 登录成功后写入访问令牌、刷新令牌与用户信息 */
     setLogin(loginVO) {
-      this.token = loginVO.token
+      this.applyTokens(loginVO)
       this.profile = loginVO
       profileSynced = true
-      localStorage.setItem(TOKEN_KEY, loginVO.token)
       localStorage.setItem(PROFILE_KEY, JSON.stringify(loginVO))
+    },
+
+    /**
+     * 应用一对新令牌（登录 / 静默刷新共用）
+     *
+     * <p>只改令牌字段、不覆盖 profile：/auth/refresh 返回的 VO 与登录 VO
+     * 同结构，但刷新流程发生在任意业务请求中，贸然重建 profile 会丢掉
+     * 当前页面正在用的菜单引用。
+     *
+     * @param {object} loginVO 含 token / refreshToken 的响应 data
+     */
+    applyTokens(loginVO) {
+      this.token = loginVO.token || ''
+      this.refreshToken = loginVO.refreshToken || ''
+      localStorage.setItem(TOKEN_KEY, this.token)
+      if (this.refreshToken) {
+        localStorage.setItem(REFRESH_KEY, this.refreshToken)
+      } else {
+        // 老版本后端不返回 refreshToken，不要拿空串把存量令牌冲掉
+        localStorage.removeItem(REFRESH_KEY)
+      }
+      this.profile = { ...(this.profile || {}), token: this.token, refreshToken: this.refreshToken }
+      localStorage.setItem(PROFILE_KEY, JSON.stringify(this.profile))
     },
 
     /** 刷新页面后从后端重新拉一次（权限可能已被管理员改动） */
     async loadProfile() {
       if (!this.token) return null
       const res = await getMe()
-      // /auth/me 不返回 token，合并时保住原有 token
-      this.profile = { ...res.data, token: this.token }
+      // /auth/me 不返回 token，合并时保住原有令牌
+      this.profile = { ...res.data, token: this.token, refreshToken: this.refreshToken }
       localStorage.setItem(PROFILE_KEY, JSON.stringify(this.profile))
       return this.profile
     },
@@ -109,9 +133,11 @@ export const useUserStore = defineStore('user', {
 
     logout() {
       this.token = ''
+      this.refreshToken = ''
       this.profile = null
       profileSynced = false
       localStorage.removeItem(TOKEN_KEY)
+      localStorage.removeItem(REFRESH_KEY)
       localStorage.removeItem(PROFILE_KEY)
     }
   }

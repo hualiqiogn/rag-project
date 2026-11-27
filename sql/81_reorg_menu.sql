@@ -25,7 +25,8 @@
 --    │   └─ 日志管理    /admin/log         ← 原 F 权限点 200704 升级为页面
 --    ├─ 模型管理        /admin/ai
 --    │   ├─ 大模型管理  /admin/model
---    │   └─ 场景管理    /admin/model/scene ← 原 F 权限点 200205 升级为页面
+--    │   ├─ 场景管理    /admin/model/scene ← 原 F 权限点 200205 升级为页面
+--    │   └─ MCP 工具    /admin/mcp         ← 工具清单 + 调用日志（只读）
 --    ├─ 知识库          /admin/knowledge
 --    │   ├─ 知识库管理  /admin/kb
 --    │   ├─ 文档管理    /admin/kb/doc      ← 原先有路由无菜单，本次补上
@@ -125,7 +126,7 @@ ON DUPLICATE KEY UPDATE `parent_id` = VALUES(`parent_id`), `menu_name` = VALUES(
                         `visible` = VALUES(`visible`), `status` = VALUES(`status`), `deleted` = 0;
 
 -- ---------------------------------------------------------------------------
--- 4. 模型管理下的页面（2 个）
+-- 4. 模型管理下的页面（3 个）
 -- ---------------------------------------------------------------------------
 INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `path`, `perms`, `icon`, `sort`, `visible`, `status`, `create_by`, `create_time`)
 VALUES (2002, 3100, '大模型管理', 'C', '/admin/model', 'ai:model:list', 'Cpu', 1, 0, 0, 1, NOW())
@@ -140,6 +141,16 @@ ON DUPLICATE KEY UPDATE `parent_id` = VALUES(`parent_id`), `menu_name` = VALUES(
 -- 后续把 tab 内容拆成独立页面时不需要再动菜单与授权。
 INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `path`, `perms`, `icon`, `sort`, `visible`, `status`, `create_by`, `create_time`)
 VALUES (200205, 3100, '场景管理', 'C', '/admin/model/scene', 'ai:scene:edit', 'SetUp', 2, 0, 0, 1, NOW())
+ON DUPLICATE KEY UPDATE `parent_id` = VALUES(`parent_id`), `menu_name` = VALUES(`menu_name`),
+                        `menu_type` = VALUES(`menu_type`), `path` = VALUES(`path`),
+                        `perms` = VALUES(`perms`), `icon` = VALUES(`icon`), `sort` = VALUES(`sort`),
+                        `visible` = VALUES(`visible`), `status` = VALUES(`status`), `deleted` = 0;
+
+-- MCP 工具管理 3110：对外暴露的工具清单 + mcp_call_log 调用日志，只读页面。
+-- 工具本身由 rag-mcp-server 的 @Tool 注解注册，页面不提供"启停开关"——
+-- 数据库里放一个开关却控制不了真实注册行为，只会误导使用者。
+INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `path`, `perms`, `icon`, `sort`, `visible`, `status`, `create_by`, `create_time`)
+VALUES (3110, 3100, 'MCP 工具', 'C', '/admin/mcp', 'mcp:tool:list', 'Connection', 3, 0, 0, 1, NOW())
 ON DUPLICATE KEY UPDATE `parent_id` = VALUES(`parent_id`), `menu_name` = VALUES(`menu_name`),
                         `menu_type` = VALUES(`menu_type`), `path` = VALUES(`path`),
                         `perms` = VALUES(`perms`), `icon` = VALUES(`icon`), `sort` = VALUES(`sort`),
@@ -208,7 +219,7 @@ ON DUPLICATE KEY UPDATE `parent_id` = VALUES(`parent_id`), `menu_name` = VALUES(
 INSERT INTO `sys_role_menu` (`role_id`, `menu_id`)
 SELECT 1, m.`id`
 FROM `sys_menu` m
-WHERE m.`id` IN (2007, 2010, 3100, 3200, 3300, 3400, 3500,
+WHERE m.`id` IN (2007, 2010, 3100, 3110, 3200, 3300, 3400, 3500,
                  3210, 3220, 3310, 3320, 3410, 3510, 3520, 3530)
   AND NOT EXISTS (SELECT 1 FROM `sys_role_menu` rm WHERE rm.`role_id` = 1 AND rm.`menu_id` = m.`id`);
 

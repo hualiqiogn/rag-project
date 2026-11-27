@@ -296,8 +296,12 @@ function renderTop() {
     grid: { left: 8, right: 40, top: 10, bottom: 10, containLabel: true },
     tooltip: {
       trigger: 'item',
-      formatter: (p) =>
-        `${p.name}<br/>调用 ${p.value} 次 · Token ${fmt(models[p.dataIndex]?.tokens || 0)}`
+      formatter: (p) => {
+        // y 轴与 series 都做了 reverse，p.dataIndex 是反转后的下标；
+        // 取 token 时必须按同样规则反算回原始 models 数组，否则模型与数字对不上。
+        const source = models[models.length - 1 - p.dataIndex]
+        return `${p.name}<br/>调用 ${p.value} 次 · Token ${fmt(source?.tokens || 0)}`
+      }
     },
     xAxis: { type: 'value', minInterval: 1 },
     yAxis: {

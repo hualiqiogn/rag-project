@@ -15,7 +15,8 @@ public class JwtConfig {
 
     @Bean
     public JwtTemplate jwtTemplate(@Value("${jwt.secret}") String secret,
-                                   @Value("${jwt.expire-millis}") long expireMillis) {
-        return new JwtTemplate(secret, expireMillis);
+                                   @Value("${jwt.expire-millis}") long expireMillis,
+                                   @Value("${jwt.refresh-expire-millis:604800000}") long refreshExpireMillis) {
+        return new JwtTemplate(secret, expireMillis, refreshExpireMillis);
     }
 }

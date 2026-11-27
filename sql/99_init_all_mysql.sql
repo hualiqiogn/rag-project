@@ -1364,6 +1364,14 @@ ON DUPLICATE KEY UPDATE `parent_id` = VALUES(`parent_id`), `menu_name` = VALUES(
                         `perms` = VALUES(`perms`), `icon` = VALUES(`icon`), `sort` = VALUES(`sort`),
                         `visible` = VALUES(`visible`), `status` = VALUES(`status`), `deleted` = 0;
 
+-- 7.1 MCP 工具（只读：工具清单 + 调用日志）
+INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `path`, `perms`, `icon`, `sort`, `visible`, `status`, `create_by`, `create_time`)
+VALUES (3110, 3100, 'MCP 工具', 'C', '/admin/mcp', 'mcp:tool:list', 'Connection', 3, 0, 0, 1, NOW())
+ON DUPLICATE KEY UPDATE `parent_id` = VALUES(`parent_id`), `menu_name` = VALUES(`menu_name`),
+                        `menu_type` = VALUES(`menu_type`), `path` = VALUES(`path`),
+                        `perms` = VALUES(`perms`), `icon` = VALUES(`icon`), `sort` = VALUES(`sort`),
+                        `visible` = VALUES(`visible`), `status` = VALUES(`status`), `deleted` = 0;
+
 -- 8. 统计分析
 INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `path`, `perms`, `icon`, `sort`, `visible`, `status`, `create_by`, `create_time`)
 VALUES (2001, 3500, '统计大屏', 'C', '/admin/dashboard', 'sys:dashboard', 'DataBoard', 1, 0, 0, 1, NOW()),
@@ -1379,7 +1387,7 @@ ON DUPLICATE KEY UPDATE `parent_id` = VALUES(`parent_id`), `menu_name` = VALUES(
 INSERT INTO `sys_role_menu` (`role_id`, `menu_id`)
 SELECT 1, m.`id`
 FROM `sys_menu` m
-WHERE m.`id` IN (2007, 2010, 3100, 3200, 3300, 3400, 3500,
+WHERE m.`id` IN (2007, 2010, 3100, 3110, 3200, 3300, 3400, 3500,
                  3210, 3220, 3310, 3320, 3410, 3510, 3520, 3530)
   AND NOT EXISTS (SELECT 1 FROM `sys_role_menu` rm WHERE rm.`role_id` = 1 AND rm.`menu_id` = m.`id`);
 

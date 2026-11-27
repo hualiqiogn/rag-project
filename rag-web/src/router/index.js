@@ -107,11 +107,18 @@ const routes = [
         meta: { title: '大模型管理', perm: 'ai:model:list', admin: true }
       },
       {
-        // 场景管理：当前功能在大模型管理页的第二个 tab 里，本页先占位
+        // 场景管理：场景-模型绑定与降级顺序（/ai/scenes）
         path: 'admin/model/scene',
         name: 'SceneManage',
-        component: () => import('../views/admin/PlaceholderView.vue'),
+        component: () => import('../views/admin/SceneManageView.vue'),
         meta: { title: '场景管理', perm: 'ai:scene:edit', admin: true }
+      },
+      {
+        // MCP 工具管理：工具清单 + 外部 Agent 调用日志（/ai/mcp/**）
+        path: 'admin/mcp',
+        name: 'McpManage',
+        component: () => import('../views/admin/McpManageView.vue'),
+        meta: { title: 'MCP 工具', perm: 'mcp:tool:list', admin: true }
       },
 
       // ---- 知识库 ----
@@ -132,10 +139,10 @@ const routes = [
         meta: { title: '文档管理', perm: 'kb:doc:list', admin: true }
       },
       {
-        // 分块管理：入库管线产物 kb_chunk 的查看/检索自测，页面待补
+        // 分块管理：入库管线产物 kb_chunk 按文档浏览 + 元数据预览
         path: 'admin/kb/chunk',
         name: 'KbChunkManage',
-        component: () => import('../views/admin/PlaceholderView.vue'),
+        component: () => import('../views/admin/KbChunkManageView.vue'),
         meta: { title: '分块管理', perm: 'kb:chunk:list', admin: true }
       },
 
@@ -157,10 +164,10 @@ const routes = [
 
       // ---- 数据采集 ----
       {
-        // 数据抓取：抓取结果的落地视图，采集器实现在 rag-ingest（8084）
+        // 数据抓取：抓取结果的落地视图（日志 + 任务维度）
         path: 'admin/crawl/fetch',
         name: 'CrawlFetch',
-        component: () => import('../views/admin/PlaceholderView.vue'),
+        component: () => import('../views/admin/CrawlFetchView.vue'),
         meta: { title: '数据抓取', perm: 'crawl:fetch:list', admin: true }
       },
       {
@@ -179,24 +186,24 @@ const routes = [
         meta: { title: '统计大屏', perm: 'sys:dashboard', admin: true }
       },
       {
-        // 模型统计：按模型维度的调用量/耗时/token/失败率，页面待补
+        // 模型统计：按模型维度的调用量/耗时/token/失败率
         path: 'admin/stats/model',
         name: 'ModelStats',
-        component: () => import('../views/admin/PlaceholderView.vue'),
+        component: () => import('../views/admin/ModelStatsView.vue'),
         meta: { title: '模型统计', perm: 'stats:model:list', admin: true }
       },
       {
-        // 会话统计：提问数、会话数、平均轮次、活跃用户，页面待补
+        // 会话统计：近 30 天新建/活跃会话与消息量
         path: 'admin/stats/session',
         name: 'SessionStats',
-        component: () => import('../views/admin/PlaceholderView.vue'),
+        component: () => import('../views/admin/SessionStatsView.vue'),
         meta: { title: '会话统计', perm: 'stats:session:list', admin: true }
       },
       {
-        // 场景统计：按场景（CHAT / RERANK / AUDIT）的调用占比与成本，页面待补
+        // 场景统计：按场景 × 模型的 token 消耗与调用量
         path: 'admin/stats/scene',
         name: 'SceneStats',
-        component: () => import('../views/admin/PlaceholderView.vue'),
+        component: () => import('../views/admin/SceneStatsView.vue'),
         meta: { title: '场景统计', perm: 'stats:scene:list', admin: true }
       }
     ]
