@@ -64,6 +64,15 @@ public class CrawlExecutor {
     @Value("${rag.crawl.storage:./data/crawl}")
     private String storagePath;
 
+    /**
+     * 同一任务两次执行的最小间隔（秒）；0 表示不限制。
+     * 采集是对外部站点的重复访问，短时间内反复点"立即执行"等于对目标站开火——
+     * 限的是任务级频率，不是单条请求间隔（单次抓取只有一两个 HTTP 请求，
+     * 循环里加 sleep 是给不存在的问题做优化）。
+     */
+    @Value("${rag.crawl.min-interval-seconds:60}")
+    private long minIntervalSeconds;
+
     public CrawlExecutor(CrawlTaskMapper taskMapper,
                          CrawlLogMapper logMapper,
                          KbDocumentMapper docMapper,
@@ -82,6 +91,7 @@ public class CrawlExecutor {
      * 执行一次采集（同步方法，调用方负责丢线程池）
      */
     public void execute(CrawlTask task) {
+        checkRateLimit(task);
         int total = 0;
         int success = 0;
         int fail = 0;
@@ -136,6 +146,26 @@ public class CrawlExecutor {
     }
 
     // ==================== 三种来源 ====================
+
+    /**
+     * 任务级限速：距上次执行不足配置间隔就拒绝
+     *
+     * <p>lastRunTime 为空（从未跑过）不拦；配置为 0 或负数视为关闭限速。
+     * 拒绝时抛业务异常，执行状态由调用方的捕获逻辑复位——
+     * 限速拒绝不计入失败统计，写日志会误导运营以为抓取出了问题。
+     */
+    private void checkRateLimit(CrawlTask task) {
+        if (minIntervalSeconds <= 0 || task.getLastRunTime() == null) {
+            return;
+        }
+        long elapsedSeconds = java.time.Duration.between(
+                task.getLastRunTime(), java.time.LocalDateTime.now()).getSeconds();
+        if (elapsedSeconds < minIntervalSeconds) {
+            long waitSeconds = minIntervalSeconds - elapsedSeconds;
+            throw new BizException(429, "任务 " + waitSeconds
+                    + " 秒前刚执行过，为避免频繁访问目标站点，请 " + waitSeconds + " 秒后再试");
+        }
+    }
 
     /** mock：不依赖网络，课堂上一定成功的那条退路 */
     private List<CrawledItem> mockItems(JsonNode cfg) {

@@ -99,6 +99,29 @@
       </div>
       <div v-show="!topModelEmpty" ref="topRef" class="chart top-chart"></div>
     </el-card>
+
+    <!-- 全宽：无答案问题 TOP——运营价值最高的一份清单：反复问而库里答不上的，该补文档了 -->
+    <el-card shadow="never" v-loading="noAnswerLoading">
+      <template #header>
+        <div class="card-head">
+          <span>无答案问题 TOP20</span>
+          <span class="card-sub">知识问答召回了 0 块的问题，按提问次数排序</span>
+        </div>
+      </template>
+      <el-empty v-if="noAnswerEmpty" description="暂无无答案提问——命中率不错" :image-size="70" />
+      <el-table v-else :data="noAnswerRows" stripe border size="small">
+        <el-table-column type="index" label="#" width="60" align="center" />
+        <el-table-column prop="question" label="问题原文" min-width="360" show-overflow-tooltip />
+        <el-table-column prop="askCount" label="提问次数" width="110" align="center">
+          <template #default="{ row }">
+            <el-tag :type="row.askCount >= 5 ? 'danger' : (row.askCount >= 2 ? 'warning' : 'info')" size="small">
+              {{ row.askCount }} 次
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="lastAskTime" label="最近提问" width="170" align="center" />
+      </el-table>
+    </el-card>
   </div>
 </template>
 
@@ -106,7 +129,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import * as echarts from 'echarts'
 import { useUserStore } from '../../stores/user'
-import { getOverview, getSceneShare, getTrend } from '../../api/stats'
+import { getOverview, getSceneShare, getTrend, getNoAnswerTop } from '../../api/stats'
 
 const userStore = useUserStore()
 
@@ -323,11 +346,26 @@ function renderTop() {
   })
 }
 
+/* ---------------- 无答案问题 TOP ---------------- */
+const noAnswerRows = ref([])
+const noAnswerLoading = ref(false)
+const noAnswerEmpty = computed(() => noAnswerRows.value.length === 0)
+
+async function loadNoAnswer() {
+  noAnswerLoading.value = true
+  try {
+    const res = await getNoAnswerTop(20)
+    noAnswerRows.value = res.data || []
+  } finally {
+    noAnswerLoading.value = false
+  }
+}
+
 /* ---------------- 生命周期 ---------------- */
 
 onMounted(async () => {
   // 三接口并行；Promise.allSettled 保证单个失败不拖垮其他区块
-  await Promise.allSettled([loadOverview(), loadTrend(), loadScene()])
+  await Promise.allSettled([loadOverview(), loadTrend(), loadScene(), loadNoAnswer()])
 
   // 侧边栏折叠不触发 window.resize，必须用 ResizeObserver 盯容器
   resizeObserver = new ResizeObserver(() => {
@@ -400,6 +438,12 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+.card-sub {
+  color: #909399;
+  font-size: 12px;
+  font-weight: normal;
 }
 
 .card-label {

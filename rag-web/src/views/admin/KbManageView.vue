@@ -60,10 +60,12 @@
           </template>
         </el-table-column>
         <el-table-column prop="createTime" label="创建时间" width="170" />
-        <el-table-column label="操作" width="200" align="center" fixed="right">
+        <el-table-column label="操作" width="250" align="center" fixed="right">
           <template #default="{ row }">
             <el-button v-if="userStore.hasPerm('kb:doc:list')" link type="primary"
                        @click="openDocs(row)">文档</el-button>
+            <el-button v-if="canManage(row)" link type="primary"
+                       @click="openMembers(row)">成员</el-button>
             <el-button v-if="userStore.hasPerm('kb:kb:edit')" link type="primary"
                        @click="openDialog(row)">编辑</el-button>
             <el-button v-if="userStore.hasPerm('kb:kb:remove')" link type="danger"
@@ -137,6 +139,47 @@
         <el-button type="primary" :loading="saving" @click="handleSave">保存</el-button>
       </template>
     </el-dialog>
+
+    <!-- 成员授权 -->
+    <el-dialog v-model="memberVisible" :title="`成员授权 - ${memberKb?.kbName || ''}`" width="640px"
+               @closed="resetMemberForm">
+      <!-- 添加成员：创建者/管理员才显示；成员表格所有人可见（只读没有风险） -->
+      <el-form v-if="canManage(memberKb)" inline class="member-add">
+        <el-select v-model="memberForm.userId" filterable remote :remote-method="searchUsers"
+                   :loading="userSearching" placeholder="搜索账号或昵称选人" style="width: 220px">
+          <el-option v-for="u in userOptions" :key="u.id" :label="`${u.nickname || u.username}（${u.username}）`"
+                     :value="u.id" />
+        </el-select>
+        <el-select v-model="memberForm.memberRole" style="width: 140px">
+          <el-option label="可编辑（上传文档）" value="editor" />
+          <el-option label="只读（查看与问答）" value="viewer" />
+        </el-select>
+        <el-button type="primary" :loading="memberSaving" @click="handleAddMember">添加</el-button>
+      </el-form>
+      <div class="tip" style="margin-bottom: 8px;">
+        可编辑：上传文档、触发索引；只读：查看文档与问答检索。创建者角色随建库自动写入，不可手动授予。
+      </div>
+      <el-table v-loading="memberLoading" :data="memberRows" stripe border size="small">
+        <el-table-column label="成员" min-width="140">
+          <template #default="{ row }">
+            {{ row.memberName || `用户 ${row.userId}` }}
+          </template>
+        </el-table-column>
+        <el-table-column label="角色" width="120" align="center">
+          <template #default="{ row }">
+            <el-tag :type="row.memberRole === 'owner' ? 'warning' : (row.memberRole === 'editor' ? 'primary' : 'info')"
+                    size="small">{{ row.memberRoleDesc }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="createTime" label="授权时间" width="170" />
+        <el-table-column v-if="canManage(memberKb)" label="操作" width="90" align="center">
+          <template #default="{ row }">
+            <el-button v-if="row.memberRole !== 'owner'" link type="danger"
+                       @click="handleRemoveMember(row)">移除</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </el-dialog>
   </div>
 </template>
 
@@ -146,7 +189,8 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { useUserStore } from '../../stores/user'
-import { createKb, deleteKb, getKbPage, updateKb } from '../../api/kb'
+import { createKb, deleteKb, getKbPage, updateKb, getKbMembers, addKbMember, removeKbMember } from '../../api/kb'
+import { getUserPage } from '../../api/user'
 
 const router = useRouter()
 const userStore = useUserStore()
@@ -299,6 +343,95 @@ async function handleSave() {
 /** 进入该知识库的文档列表：库标识走 query，kbName 一并带上，F5 后顶部标题不丢 */
 function openDocs(row) {
   router.push({ path: '/admin/kb/doc', query: { kbId: row.id, kbName: row.kbName } })
+}
+
+// ---------------- 成员授权 ----------------
+
+const memberVisible = ref(false)
+const memberLoading = ref(false)
+const memberSaving = ref(false)
+const memberKb = ref(null)
+const memberRows = ref([])
+const memberForm = reactive({ userId: null, memberRole: 'viewer' })
+
+const userSearching = ref(false)
+const userOptions = ref([])
+
+/** 是否有成员管理权：管理员或该库创建者（与后端 requireManager 同口径，前端判断只管显隐） */
+function canManage(row) {
+  if (!row) return false
+  return userStore.isAdmin || row.ownerId === userStore.profile?.id
+}
+
+async function loadMembers() {
+  memberLoading.value = true
+  try {
+    const res = await getKbMembers(memberKb.value.id)
+    memberRows.value = res.data
+  } finally {
+    memberLoading.value = false
+  }
+}
+
+function openMembers(row) {
+  memberKb.value = row
+  memberVisible.value = true
+  loadMembers()
+}
+
+function resetMemberForm() {
+  memberKb.value = null
+  memberRows.value = []
+  memberForm.userId = null
+  memberForm.memberRole = 'viewer'
+  userOptions.value = []
+}
+
+/** 远程搜索用户：授权前必须从 auth 侧真实用户里选，手填 userId 没有昵称快照 */
+async function searchUsers(keyword) {
+  if (!keyword || !keyword.trim()) {
+    userOptions.value = []
+    return
+  }
+  userSearching.value = true
+  try {
+    const res = await getUserPage({ pageNum: 1, pageSize: 20, keyword: keyword.trim() })
+    userOptions.value = res.data.records || []
+  } finally {
+    userSearching.value = false
+  }
+}
+
+async function handleAddMember() {
+  if (!memberForm.userId) {
+    ElMessage.warning('请先搜索并选择用户')
+    return
+  }
+  memberSaving.value = true
+  try {
+    const picked = userOptions.value.find((u) => u.id === memberForm.userId)
+    await addKbMember(memberKb.value.id, {
+      userId: memberForm.userId,
+      memberName: picked?.nickname || picked?.username || null,
+      memberRole: memberForm.memberRole
+    })
+    ElMessage.success('已添加')
+    memberForm.userId = null
+    loadMembers()
+  } finally {
+    memberSaving.value = false
+  }
+}
+
+async function handleRemoveMember(row) {
+  await ElMessageBox.confirm(
+    `确定移除成员「${row.memberName || `用户 ${row.userId}`}」吗？`,
+    '提示',
+    { type: 'warning' }
+  )
+  await removeKbMember(memberKb.value.id, row.userId)
+  ElMessage.success('已移除')
+  loadMembers()
 }
 
 async function handleDelete(row) {

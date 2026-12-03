@@ -18,6 +18,7 @@
         <result column="dimension" property="dimension"/>
         <result column="chunk_size" property="chunkSize"/>
         <result column="chunk_overlap" property="chunkOverlap"/>
+        <result column="owner_id" property="ownerId"/>
         <result column="doc_count" property="docCount"/>
         <result column="chunk_count" property="chunkCount"/>
         <result column="status" property="status"/>
@@ -28,7 +29,7 @@
     <!-- 列表与详情共用列，避免两处漏字段 -->
     <sql id="voColumns">
         id, kb_name, kb_code, description, embedding_model, dimension,
-        chunk_size, chunk_overlap, doc_count, chunk_count, status,
+        chunk_size, chunk_overlap, owner_id, doc_count, chunk_count, status,
         create_time, update_time
     </sql>
 

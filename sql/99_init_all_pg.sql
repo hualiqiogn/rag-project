@@ -74,6 +74,35 @@ COMMENT ON COLUMN kb_knowledge.deleted IS '逻辑删除：0未删 1已删';
 -- 正确做法：换模型 = 新建知识库 + 全量重建，不能原地改。
 
 -- ---------------------------------------------------------------------------
+-- 1.1 知识库成员授权表（2026-11-30 新增，82 号脚本同步）
+-- ---------------------------------------------------------------------------
+DROP TABLE IF EXISTS kb_member;
+CREATE TABLE kb_member (
+    id          BIGSERIAL   PRIMARY KEY,
+    kb_id       BIGINT      NOT NULL,
+    user_id     BIGINT      NOT NULL,
+    member_name VARCHAR(64),
+    member_role VARCHAR(20) NOT NULL DEFAULT 'viewer',
+    create_by   BIGINT,
+    create_time TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_kb_member UNIQUE (kb_id, user_id)
+);
+
+COMMENT ON TABLE  kb_member           IS '知识库成员授权表：一行 = 某人对某个库拥有某种角色';
+COMMENT ON COLUMN kb_member.kb_id     IS '知识库主键，逻辑关联 kb_knowledge.id';
+COMMENT ON COLUMN kb_member.user_id   IS '成员用户主键，逻辑关联 auth 库 sys_user.id（跨库逻辑关联，无外键）';
+COMMENT ON COLUMN kb_member.member_name IS '成员昵称快照：ingest 查不到 auth 库，授权时由前端带入冗余存储';
+COMMENT ON COLUMN kb_member.member_role IS '角色：owner（创建者，仅建库时自动写入）/ editor（可写）/ viewer（只读）';
+COMMENT ON COLUMN kb_member.create_by   IS '授权操作人';
+COMMENT ON COLUMN kb_member.create_time IS '授权时间';
+
+CREATE INDEX IF NOT EXISTS idx_kb_member_user ON kb_member (user_id);
+
+-- 【课堂强调】uk_kb_member(kb_id, user_id) 是重复授权的最后防线：
+-- 应用层先查再插只是为了把数据库异常翻译成 409 人话，
+-- 两个请求并发授权同一人时，靠的就是这个唯一约束。
+
+-- ---------------------------------------------------------------------------
 -- 2. 文档表
 -- ---------------------------------------------------------------------------
 DROP TABLE IF EXISTS kb_document;

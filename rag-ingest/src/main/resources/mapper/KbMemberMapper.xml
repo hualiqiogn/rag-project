@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<!--
+============================================================================
+知识库成员 Mapper（kb_member，PG 库）
+============================================================================
+表上唯一约束 uk_kb_member(kb_id, user_id)：同一人对同一库只有一条授权。
+应用层先查再插只为给出 409 人话，真正的防线在约束上。
+
+owner 排序：列表页要把创建者放第一行，order by 用 case 把 owner 顶到最前，
+其余按授权时间正序——先授权的在前，顺序稳定不跳。
+============================================================================
+-->
+<mapper namespace="com.qidianit.rag.ingest.mapper.KbMemberMapper">
+
+    <resultMap id="KbMemberMap" type="com.qidianit.rag.ingest.entity.KbMember">
+        <id column="id" property="id"/>
+        <result column="kb_id" property="kbId"/>
+        <result column="user_id" property="userId"/>
+        <result column="member_name" property="memberName"/>
+        <result column="member_role" property="memberRole"/>
+        <result column="create_by" property="createBy"/>
+        <result column="create_time" property="createTime"/>
+    </resultMap>
+
+    <select id="listByKbId" resultMap="KbMemberMap">
+        select id, kb_id, user_id, member_name, member_role, create_by, create_time
+        from kb_member
+        where kb_id = #{kbId}
+        order by case when member_role = 'owner' then 0 else 1 end, id
+    </select>
+
+    <select id="getByKbIdAndUserId" resultMap="KbMemberMap">
+        select id, kb_id, user_id, member_name, member_role, create_by, create_time
+        from kb_member
+        where kb_id = #{kbId}
+          and user_id = #{userId}
+        limit 1
+    </select>
+
+    <!-- create_time 交给列默认值 CURRENT_TIMESTAMP，不显式写 -->
+    <insert id="insertMember" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        insert into kb_member
+            (kb_id, user_id, member_name, member_role, create_by)
+        values
+            (#{kbId}, #{userId}, #{memberName}, #{memberRole}, #{createBy})
+    </insert>
+
+    <delete id="deleteByKbIdAndUserId">
+        delete from kb_member
+        where kb_id = #{kbId}
+          and user_id = #{userId}
+    </delete>
+
+    <!-- 删除知识库时随库清理：物理删，成员关系跟着库走，不留孤儿 -->
+    <delete id="deleteByKbId">
+        delete from kb_member
+        where kb_id = #{kbId}
+    </delete>
+
+</mapper>

@@ -256,3 +256,41 @@ select role_id, count(*) from rag_auth.sys_role_menu group by role_id;
 \d kb_chunk
 select extname from pg_extension where extname in ('vector','pg_trgm');
 ```
+
+## 九、模型配置指引（跑通问答前必做）
+
+种子里的 6 个模型 `api_key` 全部为 NULL，路由层会过滤没配 Key 的模型——
+不配置，提问会得到「没有可用的模型，请先到大模型管理里配置」。按以下三步走：
+
+### 9.1 生成并配置 AES 加密密钥（Nacos）
+
+模型 Key 在库里是 AES-GCM 密文，加密密钥从 Nacos 注入，不写在代码里：
+
+```bash
+# 生成一个 32 字节 Base64 密钥（每环境唯一，泄露 = 库里全部密文可解）
+openssl rand -base64 32
+```
+
+写入 Nacos 的 `rag-ai-dev.yml`（改完重启 rag-ai 生效）：
+
+```yaml
+rag:
+  crypto:
+    aes-key: "上面生成的 Base64 字符串"
+```
+
+### 9.2 给模型填 Key（管理页：模型管理 → 编辑）
+
+| 模型 | 场景 | 必配 | Key 来源 |
+|---|---|---|---|
+| qwen-plus（id=1） | chat 主力 / rewrite | **必配** | 阿里云百炼控制台 API-KEY |
+| qwen-max（id=2） | chat 备用 / audit | 建议 | 同上（同一个 Key 可共用） |
+| text-embedding-v4（id=4） | embedding | **必配，否则检索全挂** | 同上 |
+| gte-rerank（id=6） | rerank | 精排要启用时 | 同上 |
+| qwen3:8b / bge-m3（ollama） | 本地兜底 | 不需要 Key | 需本地 Ollama，默认停用 |
+
+### 9.3 换用 DeepSeek（可选）
+
+当前实际对话走 DeepSeek 时，新增一条模型记录：provider 填 `deepseek`（工厂按
+OpenAI 兼容协议处理），base-url `https://api.deepseek.com`，model_code
+`deepseek-chat`，然后在场景管理把 chat / rewrite 绑到它。百炼的模型可以留作降级链的第二位。

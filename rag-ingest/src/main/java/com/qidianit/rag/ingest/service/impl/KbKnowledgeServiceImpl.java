@@ -7,6 +7,7 @@ import com.qidianit.rag.ingest.entity.KbKnowledge;
 import com.qidianit.rag.ingest.interceptor.UserContext;
 import com.qidianit.rag.ingest.mapper.KbKnowledgeMapper;
 import com.qidianit.rag.ingest.service.KbKnowledgeService;
+import com.qidianit.rag.ingest.service.KbMemberService;
 import com.qidianit.rag.ingest.vo.KbKnowledgeVO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -48,9 +49,11 @@ public class KbKnowledgeServiceImpl implements KbKnowledgeService {
     private static final int STATUS_DISABLED = 1;
 
     private final KbKnowledgeMapper kbMapper;
+    private final KbMemberService kbMemberService;
 
-    public KbKnowledgeServiceImpl(KbKnowledgeMapper kbMapper) {
+    public KbKnowledgeServiceImpl(KbKnowledgeMapper kbMapper, KbMemberService kbMemberService) {
         this.kbMapper = kbMapper;
+        this.kbMemberService = kbMemberService;
     }
 
     // ------------------------------------------------------------------
@@ -108,6 +111,8 @@ public class KbKnowledgeServiceImpl implements KbKnowledgeService {
         kb.setCreateBy(operatorId);
 
         kbMapper.insertKb(kb);
+        // 创建者自动成为 owner：与建库同事务，库建成了但授权没写入等于库无主
+        kbMemberService.initOwner(kb.getId(), operatorId, UserContext.getUsername());
         log.info("新增知识库 id={} code={} operator={}", kb.getId(), kbCode, operatorId);
         return kb.getId();
     }
@@ -117,6 +122,8 @@ public class KbKnowledgeServiceImpl implements KbKnowledgeService {
     public void update(Long id, KbKnowledgeRequest req) {
         Long operatorId = currentUserId();
         KbKnowledgeVO exist = requireKb(id);
+        // 编辑收口为"创建者或管理员"：成员授权模型下，可编辑不等于可改库本身
+        kbMemberService.requireManager(id);
 
         // 编码是给外部调用的标识，改掉会让检索接口/MCP 工具全部失效。
         // 前端已经把输入框锁了，这里再拦一道——接口是可以被直接调的。
@@ -147,6 +154,8 @@ public class KbKnowledgeServiceImpl implements KbKnowledgeService {
     public void remove(Long id) {
         Long operatorId = currentUserId();
         KbKnowledgeVO exist = requireKb(id);
+        // 删除收口为"创建者或管理员"：同编辑
+        kbMemberService.requireManager(id);
 
         // 上游先删会让库里的文档变成孤儿：列表页显示"所属知识库未知"，
         // 检索也没法按库过滤。所以有文档就拒绝，让用户先处理文档。
@@ -157,6 +166,8 @@ public class KbKnowledgeServiceImpl implements KbKnowledgeService {
         }
 
         kbMapper.logicDelete(id, operatorId);
+        // 成员关系随库清理：物理删，授权记录跟着库走，不留孤儿行
+        kbMemberService.removeByKbId(id);
         log.info("删除知识库 id={} code={} operator={}", id, exist.getKbCode(), operatorId);
     }
 
