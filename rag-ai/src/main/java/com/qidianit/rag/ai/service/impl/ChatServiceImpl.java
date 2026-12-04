@@ -506,6 +506,9 @@ public class ChatServiceImpl implements ChatService {
         userMessage.setMsgRole(ROLE_USER);
         userMessage.setContent(question);
         userMessage.setMsgStatus(MSG_STATUS_SUCCESS);
+        // 用户提问不经过 L1/L2 审核，audit_status 显式写"通过"，
+        // 避免 MyBatis 传 null 覆盖表默认值触发 NOT NULL 约束
+        userMessage.setAuditStatus(AUDIT_STATUS_PASS);
         chatMessageMapper.saveMessage(userMessage);
 
         // 意图识别（规则 → 模型 → 兜底 kb_qa）；分类完回写，用户消息的意图列不缺

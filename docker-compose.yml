@@ -49,6 +49,23 @@ services:
     command: ["redis-server", "--requirepass", "123456"]
     restart: unless-stopped
 
+  minio:
+    image: minio/minio:latest
+    container_name: rag-minio
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+      TZ: Asia/Shanghai
+    ports:
+      - "9000:9000"    # S3 API，Nacos rag-ingest-dev.yml 的 rag.minio.endpoint
+      - "9001:9001"    # 控制台
+    # 凭据须与 rag-ingest-dev.yml 的 rag.minio.access-key/secret-key 一致
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio-data:/data
+    restart: unless-stopped
+
 volumes:
   mysql-data:
   pg-data:
+  minio-data:
